@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ALL_FACTIONS } from '../data/gameData';
+import { playerIdentity } from '../twilightFall/playerIdentity';
 import {
   NEUTRAL_OPPONENT_ID,
   NEUTRAL_UNITS,
@@ -14,7 +14,7 @@ import combatHitsArt from '../assets/combat/hits-bg.jpg';
 import combatAssignArt from '../assets/combat/assign-bg.jpg';
 
 function factionOf(player) {
-  return player ? ALL_FACTIONS.find((f) => f.id === player.factionId) : null;
+  return player ? playerIdentity(player) : null;
 }
 
 function CrossedSwordsIcon() {
@@ -340,7 +340,7 @@ export function PlayerCombatSheet({
                 <span className="pcbat-pick-card-name">Нейтралы</span>
               </button>
               {opponents.map((p) => {
-                const faction = ALL_FACTIONS.find((f) => f.id === p.factionId);
+                const faction = playerIdentity(p);
                 return (
                   <button
                     key={p.id}

@@ -1,4 +1,6 @@
-import { ALL_FACTIONS, STRATEGY_CARDS } from '../data/gameData';
+import { ALL_FACTIONS, STRATEGY_CARDS as BASE_STRATEGY_CARDS } from '../data/gameData';
+import { strategyCardsFor } from '../twilightFall/strategyCards';
+import { playerIdentity } from '../twilightFall/playerIdentity';
 import { useEffect, useState } from 'react';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
@@ -31,7 +33,14 @@ function statusLabel(status) {
 }
 
 function factionOf(player) {
-  return ALL_FACTIONS.find((f) => f.id === player?.factionId) || null;
+  const identity = playerIdentity(player);
+  if (identity.kind === 'none') return null;
+  return {
+    id: identity.id,
+    name: identity.name,
+    iconUrl: identity.iconUrl,
+    color: identity.color,
+  };
 }
 
 function strategyCardLabel(card) {
@@ -54,7 +63,7 @@ function resolutionSecsFor(resolution, playerId, liveSecs) {
   return liveSecs;
 }
 
-function StrategyBoardGlance({ players = [], resolution }) {
+function StrategyBoardGlance({ players = [], resolution, strategyCatalog = BASE_STRATEGY_CARDS }) {
   const resolvingId = resolution?.cardId ?? null;
   const seats = (players || []).filter((p) => !p.eliminated);
 
@@ -67,7 +76,7 @@ function StrategyBoardGlance({ players = [], resolution }) {
     }
   }
 
-  const displayRows = STRATEGY_CARDS
+  const displayRows = strategyCatalog
     .slice()
     .sort((a, b) => (a.initiative ?? a.id) - (b.initiative ?? b.id))
     .filter((meta) => ownerByCardId.has(meta.id))
@@ -180,6 +189,7 @@ export function StrategyResolutionModal({
 
   if (!mounted) return null;
 
+  const STRATEGY_CARDS = strategyCardsFor(game);
   const card = STRATEGY_CARDS.find((c) => c.id === resolution?.cardId) || null;
   const owner = players.find((p) => p.id === resolution?.playerId) || null;
   const answered = seats.filter((p) => {
@@ -354,7 +364,7 @@ export function StrategyResolutionModal({
           </section>
 
           <aside className="sr-col-round">
-            <StrategyBoardGlance players={players} resolution={resolution} />
+            <StrategyBoardGlance players={players} resolution={resolution} strategyCatalog={STRATEGY_CARDS} />
           </aside>
         </div>
       </div>

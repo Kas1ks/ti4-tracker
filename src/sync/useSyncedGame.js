@@ -573,6 +573,10 @@ export function useSyncedGame() {
         'RESEARCH_TECH', 'PASS_TECH_RESEARCH', 'SET_TECH_IGNORE_PREREQ', 'TOGGLE_TECH',
         'CLAIM_EXPEDITION_SLICE', 'RESOLVE_THUNDERS_EDGE_CONTROL',
         'SET_SPEAKER',
+        'SET_TYRANT',
+        'PICK_BLESSING',
+        'FINISH_FORETELL',
+        'SET_CENSURE_TARGET',
         'SET_INFLUENCE', 'LOCK_INFLUENCE', 'SET_VOTE', 'LOCK_VOTE',
         'REVEAL_AGENDA',
         'REVEAL_COVERT_AGENDA',
@@ -586,6 +590,7 @@ export function useSyncedGame() {
         'COMBAT_SET_HITS', 'COMBAT_ASSIGN',
         'COMBAT_DECLARE_RETREAT', 'COMBAT_RESOLVE_RETREAT', 'COMBAT_DEFEAT',
         'END_COMBAT',
+        'FALL_KEEP', 'FALL_SET_SLOT', 'FALL_ASSIGN', 'FALL_PICK_SLICE', 'FALL_PICK_KING',
       ];
       if (!soft.includes(stamped.type)) {
         setRoomError('Только админ может это сделать');
@@ -695,12 +700,12 @@ export function useSyncedGame() {
       });
   }, [applyAuthoritativeState, clearSoloUndo]);
 
-  const startHostRoom = useCallback(async (createSecret, { milty } = {}) => {
+  const startHostRoom = useCallback(async (createSecret, { milty, state } = {}) => {
     const gen = sessionGenRef.current;
     setRoomStatus('connecting');
     setRoomError(null);
     try {
-      const created = await createRoom(milty ? null : game, { createSecret, milty });
+      const created = await createRoom(milty ? null : (state || game), { createSecret, milty });
       if (sessionGenRef.current !== gen) return created;
       seqRef.current = created.seq || 0;
       clearSoloUndo();

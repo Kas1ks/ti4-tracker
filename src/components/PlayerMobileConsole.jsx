@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ALL_FACTIONS, STRATEGY_CARDS } from '../data/gameData';
+import { ALL_FACTIONS, STRATEGY_CARDS as BASE_STRATEGY_CARDS } from '../data/gameData';
+import { strategyCardsFor } from '../twilightFall/strategyCards';
+import { playerIdentity } from '../twilightFall/playerIdentity';
 import { agendaEffectText } from '../data/agendas';
 import { secretObjectiveById, secretObjectivePhaseLabel } from '../data/secretObjectives';
 import { secretCapOf } from '../game/secretDeck';
@@ -67,6 +69,8 @@ export function PlayerMobileConsole({
   getPlayerScore,
   targetScore,
   speakerId,
+  tyrantId = null,
+  censurePlayerId = null,
   objectives,
   completions,
   scoring,
@@ -89,6 +93,7 @@ export function PlayerMobileConsole({
   onOpenProduction,
   usePok = false,
   useTe = false,
+  showTech = true,
   activeLaws = [],
   phaseHub = [],
   mecatolControllerId = null,
@@ -130,11 +135,19 @@ export function PlayerMobileConsole({
   }, [scoringActive, isMyTurn]);
 
   const waiting = !!activePlayer && !isMyTurn;
-  const meFaction = me ? ALL_FACTIONS.find(f => f.id === me.factionId) : null;
+  const meFaction = me ? playerIdentity(me) : null;
   const myScore = me ? getPlayerScore(me.id) : 0;
+
+  const censuredMe = censurePlayerId != null && Number(me?.id) === Number(censurePlayerId);
 
   return (
     <div className="md:hidden flex flex-col flex-1 min-h-0 h-full w-full relative player-console">
+      {censuredMe ? (
+        <div className="censure-banner censure-banner--player" role="status">
+          <i className="fa-solid fa-ban" aria-hidden="true" />
+          <span>Порицание: вам запрещены сделки до конца следующей фазы статуса.</span>
+        </div>
+      ) : null}
       <div className="flex-1 min-h-0 relative overflow-hidden">
         {/* Absolute panels so each tab scrolls independently (keeps local UI state).
             Inactive panels must leave the paint stack immediately on mobile
@@ -238,15 +251,18 @@ export function PlayerMobileConsole({
             getPlayerScore={getPlayerScore}
             targetScore={targetScore}
             speakerId={speakerId}
+            tyrantId={tyrantId}
+            censurePlayerId={censurePlayerId}
             activeLaws={activeLaws}
             sortMode={tableSortMode}
             onSortModeChange={setTableSortMode}
-            onOpenPlayerTech={(playerId) => setTechSheetPlayerId(playerId)}
+            showTech={showTech}
+            onOpenPlayerTech={showTech ? (playerId) => setTechSheetPlayerId(playerId) : undefined}
           />
         </div>
       </div>
 
-      {techSheetPlayerId != null && (
+      {showTech && techSheetPlayerId != null && (
         <PlayerTechSheet
           player={players.find(p => p.id === techSheetPlayerId)}
           usePok={usePok}
@@ -384,9 +400,13 @@ function TurnTab({
   const [guidePlayerName, setGuidePlayerName] = useState(null);
   const [exchangeOpen, setExchangeOpen] = useState(false);
 
-  const activeFaction = activePlayer
-    ? ALL_FACTIONS.find(f => f.id === activePlayer.factionId)
-    : null;
+  const activeFaction = activePlayer ? playerIdentity(activePlayer) : null;
+  const STRATEGY_CARDS = strategyCardsFor({ meta: { module: me?.fall?.kingId || activePlayer?.fall?.kingId ? 'twilight-fall' : 'imperium' } });
+  // Prefer catalog from held card imageUrls / Fall kings when present.
+  const catalog = (() => {
+    if (me?.fall?.kingId || activePlayer?.fall?.kingId) return strategyCardsFor('twilight-fall');
+    return BASE_STRATEGY_CARDS;
+  })();
 
   const activeAccent = activePlayer?.color || '#f87171';
   const mySecretHand = Array.isArray(me?.secretHand) ? me.secretHand : [];
@@ -404,21 +424,26 @@ function TurnTab({
     .sort((a, b) => a.id - b.id);
   const resolvingCard = strategyResolutionActive && resolvingCardId != null
     ? (myStrategyCards.find(c => c.id === resolvingCardId)
+      || catalog.find(c => c.id === resolvingCardId)
       || STRATEGY_CARDS.find(c => c.id === resolvingCardId))
     : null;
   const passReady = canPlay && allStrategiesPlayed && !strategyResolutionActive;
 
   const openGuideFor = (factionId, playerName) => {
     if (!factionId) return;
+    // King sheets are not the faction guide.
+    if (me?.fall?.kingId === factionId || activePlayer?.fall?.kingId === factionId) return;
+    if (ALL_FACTIONS.some((f) => f.id === factionId) === false) return;
     setGuideFactionId(factionId);
     setGuidePlayerName(playerName || null);
   };
 
-  const heroFactionId = isMyTurn
-    ? me?.factionId
+  const heroIdentity = isMyTurn
+    ? playerIdentity(me)
     : waiting
-      ? activePlayer?.factionId
+      ? playerIdentity(activePlayer)
       : null;
+  const heroFactionId = heroIdentity?.kind === 'faction' ? heroIdentity.id : null;
   const heroPlayerName = isMyTurn
     ? me?.name
     : waiting
@@ -427,6 +452,7 @@ function TurnTab({
   const heroOpenable = !!heroFactionId;
   const heroAvatar = isMyTurn ? meFaction : waiting ? activeFaction : null;
   const heroColor = isMyTurn ? me?.color : waiting ? activePlayer?.color : null;
+  const heroAvatarUrl = heroAvatar?.iconUrl || null;
 
   const renderHeroTimer = () => (
     <div className="pt-hero-side">
@@ -461,7 +487,11 @@ function TurnTab({
         {isMyTurn ? (
           <div className="pt-hero-main">
             <div className="pt-avatar" style={factionIconBorder(heroColor)}>
-              <img src={heroAvatar?.iconUrl} alt="" />
+              {heroAvatarUrl ? (
+                <img src={heroAvatarUrl} alt="" />
+              ) : (
+                <span style={{ display: 'block', width: '100%', height: '100%', background: heroColor || '#64748b' }} />
+              )}
             </div>
             <div className="pt-hero-copy">
               <div className="pt-kicker is-gold">Ваш ход</div>
@@ -480,7 +510,11 @@ function TurnTab({
         ) : waiting ? (
           <div className="pt-hero-main">
             <div className="pt-avatar" style={factionIconBorder(activePlayer.color)}>
-              <img src={activeFaction?.iconUrl} alt="" />
+              {activeFaction?.iconUrl ? (
+                <img src={activeFaction.iconUrl} alt="" />
+              ) : (
+                <span style={{ display: 'block', width: '100%', height: '100%', background: activePlayer.color || '#64748b' }} />
+              )}
             </div>
             <div className="pt-hero-copy">
               <div className="pt-kicker">Сейчас ходит</div>
@@ -607,7 +641,7 @@ function TurnTab({
               >
                 <div className="pt-card-body">
                   <img
-                    src={card.imageUrl || STRATEGY_CARDS.find(c => c.id === card.id)?.imageUrl}
+                    src={card.imageUrl || catalog.find(c => c.id === card.id)?.imageUrl || STRATEGY_CARDS.find(c => c.id === card.id)?.imageUrl}
                     alt=""
                     className="pt-card-art"
                   />
@@ -1281,9 +1315,12 @@ function TableTab({
   getPlayerScore,
   targetScore,
   speakerId,
+  tyrantId = null,
+  censurePlayerId = null,
   activeLaws = [],
   sortMode,
   onSortModeChange,
+  showTech = true,
   onOpenPlayerTech,
 }) {
   const activeSeats = players.filter(p => !p.eliminated);
@@ -1351,7 +1388,7 @@ function TableTab({
 
       <div className="tbl-list">
         {list.map((p, idx) => {
-          const faction = ALL_FACTIONS.find(f => f.id === p.factionId);
+          const faction = playerIdentity(p);
           const score = getPlayerScore(p.id);
           const isCurrent = activePlayer?.id === p.id && !passed[p.id];
           const isMe = me?.id === p.id;
@@ -1367,11 +1404,12 @@ function TableTab({
                 : 'В игре';
           const accent = p.color || '#64748b';
 
+          const RowTag = showTech && onOpenPlayerTech ? 'button' : 'div';
           return (
-            <button
+            <RowTag
               key={p.id}
-              type="button"
-              onClick={() => onOpenPlayerTech?.(p.id)}
+              type={RowTag === 'button' ? 'button' : undefined}
+              onClick={showTech && onOpenPlayerTech ? () => onOpenPlayerTech(p.id) : undefined}
               className={[
                 'tbl-row',
                 isCurrent ? 'is-current' : '',
@@ -1385,13 +1423,23 @@ function TableTab({
             >
               <span className="tbl-rank">{idx + 1}</span>
               <div className="tbl-crest" style={factionIconBorder(p.color)}>
-                <img src={faction?.iconUrl} alt="" />
+                {faction?.iconUrl ? (
+                  <img src={faction.iconUrl} alt="" />
+                ) : (
+                  <span style={{ display: 'block', width: '100%', height: '100%', background: p.color || '#64748b' }} />
+                )}
               </div>
               <div className="tbl-copy">
                 <div className="tbl-name-row">
                   <span className="tbl-name">{p.name}</span>
                   {isMe && <span className="tbl-chip is-you">вы</span>}
                   {p.id === speakerId && <span className="tbl-chip is-speaker">спикер</span>}
+                  {tyrantId != null && p.id === tyrantId && (
+                    <span className="tbl-chip is-tyrant">тиран</span>
+                  )}
+                  {censurePlayerId != null && Number(p.id) === Number(censurePlayerId) && (
+                    <span className="tbl-chip is-censure" title="Нельзя заключать сделки">запрет</span>
+                  )}
                   {playerLaws.length > 0 && (
                     <span
                       className={`tbl-chip is-law is-icon${playerLaws.length > 1 ? ' is-multi' : ''}`}
@@ -1409,14 +1457,14 @@ function TableTab({
                   <span className={`tbl-status ${isCurrent ? 'is-live' : ''} ${hasPassed ? 'is-out' : ''}`}>
                     {status}
                   </span>
-                  <TechPips techIds={p.techIds} />
+                  {showTech ? <TechPips techIds={p.techIds} /> : null}
                 </div>
               </div>
               <div className="tbl-score">
                 <span className="tbl-score-num">{score}</span>
                 <i className="fa-solid fa-atom tbl-score-ico" aria-hidden="true" />
               </div>
-            </button>
+            </RowTag>
           );
         })}
       </div>

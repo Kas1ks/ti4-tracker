@@ -1,4 +1,5 @@
 import { BASE_OBJECTIVES, DEFAULT_OBJECTIVES } from '../data/gameData';
+import { emptyBlessing } from '../twilightFall/blessings';
 import { EXPEDITION_SLICE_IDS, emptyExpeditionSlices } from '../data/expedition';
 import { shufflePreferFresh } from '../utils/game';
 import { readRecentObjectiveIds } from './objectiveHistory';
@@ -200,7 +201,11 @@ export function createEmptyGameState() {
       roundNumber: 1,
       usePok: false,
       useTe: false,
+      /** 'imperium' | 'twilight-fall' */
+      module: 'imperium',
       speakerId: null,
+      /** Twilight's Fall: player id appointed by Tyrannius; null skips Blessing. */
+      tyrantId: null,
       isPoliticsActive: false,
       isAgendaPhasePending: false,
       strategyPickHistory: [],
@@ -287,6 +292,10 @@ export function createEmptyGameState() {
       awaitingControlPick: false,
     },
     startingTechDraft: { ...EMPTY_STARTING_TECH_DRAFT, responses: {} },
+    /** Twilight's Fall opening draft. Null in a normal game. */
+    fallDraft: null,
+    /** Twilight's Fall Blessing phase (skeleton deck 1–10). */
+    blessing: emptyBlessing(),
     log: {
       events: [],
     },
@@ -317,7 +326,11 @@ function toFlat(raw) {
     roundNumber: meta.roundNumber,
     usePok: meta.usePok,
     useTe: meta.useTe,
+    module: meta.module,
+    fallDraft: raw.fallDraft ?? null,
+    blessing: raw.blessing ?? null,
     speakerId: meta.speakerId,
+    tyrantId: meta.tyrantId,
     isPoliticsActive: meta.isPoliticsActive,
     isAgendaPhasePending: meta.isAgendaPhasePending,
     strategyPickHistory: meta.strategyPickHistory,
@@ -635,6 +648,30 @@ function normalizeTurnOrderIds(flat, players) {
   return source.filter(id => known.has(id));
 }
 
+function normalizeBlessing(value) {
+  const raw = asRecord(value);
+  const deck = asArray(raw.deck).map(Number).filter((id) => id >= 1 && id <= 10);
+  const discard = asArray(raw.discard).map(Number).filter((id) => id >= 1 && id <= 10);
+  const hand = asArray(raw.hand).map(Number).filter((id) => id >= 1 && id <= 10);
+  const chosen = Number(raw.chosenId);
+  const censurePlayerId = (() => {
+    if (raw.censurePlayerId == null || raw.censurePlayerId === '') return null;
+    const target = Number(raw.censurePlayerId);
+    return Number.isFinite(target) && target > 0 ? target : null;
+  })();
+  return {
+    showModal: !!raw.showModal,
+    revealShow: !!raw.revealShow,
+    awaitingTarget: !!raw.awaitingTarget,
+    awaitingPeek: !!raw.awaitingPeek,
+    censurePlayerId,
+    deck: deck.length ? deck : emptyBlessing().deck,
+    discard,
+    hand,
+    chosenId: Number.isFinite(chosen) && chosen >= 1 && chosen <= 10 ? chosen : null,
+  };
+}
+
 /** Normalize strategy-play tracking (supports legacy strategyPlayed boolean). */
 function normalizePlayer(player) {
   if (!player || typeof player !== 'object') return player;
@@ -660,6 +697,7 @@ function normalizePlayer(player) {
     ? secretDraftRaw.filter(id => typeof id === 'string')
     : null;
   const secretCap = Number(player.secretCap) === 4 ? 4 : 3;
+  const fall = player.fall && typeof player.fall === 'object' ? player.fall : null;
   return {
     ...player,
     cards,
@@ -675,6 +713,7 @@ function normalizePlayer(player) {
     secretScored,
     secretDraft,
     secretCap,
+    fall,
   };
 }
 
@@ -837,7 +876,13 @@ export function normalizeGameState(raw) {
       roundNumber: asNumber(flat.roundNumber, 1) || 1,
       usePok: !!flat.usePok,
       useTe: !!flat.useTe,
+      module: flat.module === 'twilight-fall' ? 'twilight-fall' : 'imperium',
       speakerId: flat.speakerId ?? null,
+      tyrantId: (() => {
+        if (flat.tyrantId == null || flat.tyrantId === '') return null;
+        const n = Number(flat.tyrantId);
+        return Number.isFinite(n) ? n : null;
+      })(),
       isPoliticsActive: !!flat.isPoliticsActive,
       isAgendaPhasePending: !!flat.isAgendaPhasePending,
       strategyPickHistory: normalizeStrategyPickHistory(flat.strategyPickHistory),
@@ -911,6 +956,10 @@ export function normalizeGameState(raw) {
     },
     expedition: normalizeExpedition(flat.expedition),
     startingTechDraft: normalizeStartingTechDraft(flat.startingTechDraft),
+    fallDraft: flat.fallDraft && typeof flat.fallDraft === 'object' && typeof flat.fallDraft.phase === 'string'
+      ? flat.fallDraft
+      : null,
+    blessing: normalizeBlessing(flat.blessing),
     log: {
       events: normalizeGameEvents(flat.gameEvents),
     },

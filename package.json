@@ -11,6 +11,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
+    "test:workers": "vitest run --config vitest.workers.config.js",
+    "test:all": "npm run test && npm run test:workers",
     "test:e2e": "playwright test",
     "deploy": "npm run build && wrangler deploy",
     "deploy:dev": "npm run build && wrangler deploy --env dev",
@@ -24,6 +26,7 @@
     "react-router-dom": "^6.30.6"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.8.1",
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.51.0",
     "@vitejs/plugin-react": "^4.3.4",
@@ -37,11 +40,12 @@
     "typescript": "^5.8.2",
     "vite": "^5.4.0",
     "vite-plugin-pwa": "^2.0.0",
-    "vitest": "^2.1.9",
+    "vitest": "^4.1.12",
     "workbox-core": "^7.4.1",
     "workbox-expiration": "^7.4.1",
     "workbox-precaching": "^7.4.1",
     "workbox-routing": "^7.4.1",
-    "workbox-strategies": "^7.4.1"
+    "workbox-strategies": "^7.4.1",
+    "wrangler": "^4.161.0"
   }
 }

@@ -19,6 +19,7 @@ import {
   comparePlayers,
 } from '../analytics/compare';
 import { DEFAULT_HISTORY_FILTERS, filterHistory } from '../analytics/filter';
+import { GAME_MODULES } from '../analytics/gameRecord';
 import { downloadCsv, gamesToCsv, playersToCsv } from '../analytics/exportCsv';
 import { formatTechList } from '../analytics/techLabels';
 import { buildShareCardText } from '../analytics/shareCard';
@@ -32,6 +33,11 @@ const TABS = [
   { id: 'meta', label: 'Мета' },
   { id: 'compare', label: 'Сравнение' },
   { id: 'history', label: 'История' },
+];
+
+const MODULE_OPTIONS = [
+  { value: GAME_MODULES.IMPERIUM, label: 'Империум' },
+  { value: GAME_MODULES.TWILIGHT_FALL, label: 'Падение сумерек' },
 ];
 
 const EXPANSION_OPTIONS = [
@@ -108,19 +114,39 @@ function ObjectiveStatRow({ title, desc, meta, stage }) {
 }
 
 function FilterBar({ filters, onChange, filteredCount, totalCount }) {
+  const isFall = filters.module === GAME_MODULES.TWILIGHT_FALL;
   return (
     <div className="stats-filter-bar">
-      <label className="stats-field">
-        Дополнения
-        <select
-          value={filters.expansions}
-          onChange={(e) => onChange({ ...filters, expansions: e.target.value })}
-        >
-          {EXPANSION_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
-      </label>
+      <div className="stats-module-toggle" role="group" aria-label="Режим статистики">
+        {MODULE_OPTIONS.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            className={`stats-module-btn${filters.module === o.value ? ' is-active' : ''}`}
+            onClick={() => onChange({
+              ...filters,
+              module: o.value,
+              // Expansion filters are Imperium-only; reset when switching.
+              expansions: o.value === GAME_MODULES.TWILIGHT_FALL ? 'all' : filters.expansions,
+            })}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {!isFall && (
+        <label className="stats-field">
+          Дополнения
+          <select
+            value={filters.expansions}
+            onChange={(e) => onChange({ ...filters, expansions: e.target.value })}
+          >
+            {EXPANSION_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="stats-field">
         Игроков
         <select
@@ -1562,10 +1588,13 @@ function HistoryList({ globalHistory, deleteSingleGame }) {
                 className="stats-history-toggle"
               >
                 <span className="stats-history-date">{g.date}</span>
+                {g.module === GAME_MODULES.TWILIGHT_FALL && (
+                  <span className="stats-tag stats-tag--fall">Падение</span>
+                )}
                 <span className="stats-muted">
                   ({g.roundsCount} раунд., {g.playerCount || (g.players || []).length} игр., цель {g.targetScore} ПО)
                 </span>
-                {(g.expansions?.pok || g.expansions?.te) && (
+                {g.module !== GAME_MODULES.TWILIGHT_FALL && (g.expansions?.pok || g.expansions?.te) && (
                   <span className="stats-muted">
                     {[g.expansions.pok && 'PoK', g.expansions.te && 'TE'].filter(Boolean).join(' · ')}
                   </span>
@@ -1651,6 +1680,16 @@ export function StatsPage({
     return () => document.body.classList.remove('hub-cinematic');
   }, []);
 
+  const moduleHistory = useMemo(
+    () => filterHistory(globalHistory, {
+      ...DEFAULT_HISTORY_FILTERS,
+      module: filters.module,
+      expansions: 'all',
+      playerCount: null,
+      winner: '',
+    }),
+    [globalHistory, filters.module],
+  );
   const filteredHistory = useMemo(
     () => filterHistory(globalHistory, filters),
     [globalHistory, filters],
@@ -1710,9 +1749,13 @@ export function StatsPage({
               Статистика
             </h1>
             <p className="stats-subtitle">
-              Игроки, фракции, цели и стратегии · {analytics.gameCount} парт.
-              {filteredHistory.length !== globalHistory.length && (
-                <span> (из {globalHistory.length})</span>
+              {filters.module === GAME_MODULES.TWILIGHT_FALL
+                ? 'Падение сумерек'
+                : 'Империум'}
+              {' · '}
+              {analytics.gameCount} парт.
+              {filteredHistory.length !== moduleHistory.length && (
+                <span> (из {moduleHistory.length})</span>
               )}
             </p>
           </div>
@@ -1771,7 +1814,7 @@ export function StatsPage({
                 setProfileTarget(null);
               }}
               filteredCount={filteredHistory.length}
-              totalCount={globalHistory.length}
+              totalCount={moduleHistory.length}
             />
 
             <div className="stats-tabs" role="tablist" aria-label="Разделы статистики">

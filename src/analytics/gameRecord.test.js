@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GAME_MODULES,
   GAME_RECORD_SCHEMA_VERSION,
   buildGameRecord,
   normalizeGameRecord,
@@ -40,6 +41,7 @@ describe('normalizeGameRecord', () => {
     const n = normalizeGameRecord(legacy);
     expect(n.schemaVersion).toBe(GAME_RECORD_SCHEMA_VERSION);
     expect(n.sourceSchemaVersion).toBe(2);
+    expect(n.module).toBe(GAME_MODULES.IMPERIUM);
     expect(n.playerCount).toBe(1);
     expect(n.players[0].scoreBreakdown.total).toBe(10);
     expect(n.players[0].techs).toEqual([]);
@@ -96,6 +98,7 @@ describe('buildGameRecord', () => {
 
     const record = buildGameRecord(state, state.players[0], () => 5);
     expect(record.schemaVersion).toBe(GAME_RECORD_SCHEMA_VERSION);
+    expect(record.module).toBe(GAME_MODULES.IMPERIUM);
     expect(record.playerCount).toBe(1);
     expect(record.players[0].techs).toEqual(['neural_motivator', 'sarween_tools']);
     expect(record.players[0].scoreBreakdown).toMatchObject({
@@ -110,6 +113,39 @@ describe('buildGameRecord', () => {
     expect(record.strategyPicks).toEqual([
       expect.objectContaining({ round: 1, cardId: 1, player: 'Alex' }),
     ]);
+  });
+
+  it('tags Twilight Fall parties with a separate module', () => {
+    let state = createEmptyGameState();
+    state = {
+      ...state,
+      meta: {
+        ...state.meta,
+        module: 'twilight-fall',
+        roundNumber: 2,
+        targetScore: 10,
+      },
+      players: [
+        {
+          id: 1,
+          name: 'Tyrant',
+          factionId: null,
+          fall: { kingId: 'ruby' },
+          secrets: 0,
+          extra: 0,
+          totalTime: 100,
+          damageDealt: 0,
+          techIds: [],
+        },
+      ],
+      objectives: { active: [], completions: {}, stage1Deck: [], stage2Deck: [] },
+      vpTrack: { custodiansPlayerId: null, supportHolders: {} },
+    };
+
+    const record = buildGameRecord(state, state.players[0], () => 10);
+    expect(record.module).toBe(GAME_MODULES.TWILIGHT_FALL);
+    expect(record.players[0].factionId).toBe('ruby');
+    expect(record.winningFaction).toBeTruthy();
   });
 });
 
@@ -129,6 +165,14 @@ describe('filterHistory', () => {
       winner: 'Bob',
       players: [{ name: 'Bob', score: 10 }],
     },
+    {
+      id: 3,
+      module: GAME_MODULES.TWILIGHT_FALL,
+      expansions: { pok: false, te: false },
+      playerCount: 4,
+      winner: 'Cara',
+      players: [{ name: 'Cara', score: 10 }],
+    },
   ]);
 
   it('filters by expansions and player count', () => {
@@ -139,6 +183,14 @@ describe('filterHistory', () => {
 
   it('filters by winner substring', () => {
     expect(filterHistory(sample, { expansions: 'all', winner: 'bo' })).toHaveLength(1);
+  });
+
+  it('keeps Imperium and Fall stats separate', () => {
+    expect(filterHistory(sample, { module: GAME_MODULES.IMPERIUM })).toHaveLength(2);
+    expect(filterHistory(sample, { module: GAME_MODULES.TWILIGHT_FALL })).toEqual([
+      expect.objectContaining({ id: 3 }),
+    ]);
+    expect(filterHistory(sample, { module: GAME_MODULES.IMPERIUM, winner: 'cara' })).toHaveLength(0);
   });
 });
 

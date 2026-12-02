@@ -1,10 +1,12 @@
 import { STRATEGY_CARDS } from '../../data/gameData';
+import { forceBlessingHand, CENSURE_BLESSING_ID, FORETELL_BLESSING_ID } from '../../twilightFall/blessings';
+import { isTwilightFall } from '../../twilightFall/strategyCards';
 import {
   canStartRound,
   isDraftInProgress,
   turnOrder,
 } from '../selectors';
-import { withRound } from '../stateHelpers';
+import { withBlessing, withRound } from '../stateHelpers';
 import { reduceDraftPhase } from './draftPhase';
 import { reduceStatusPhase } from './statusPhase';
 
@@ -12,6 +14,8 @@ const DEV_ACTIONS = new Set([
   'DEV_SKIP_STRATEGY_DRAFT',
   'DEV_PASS_ALL',
   'DEV_SKIP_STATUS_PHASE',
+  'DEV_FORCE_CENSURE',
+  'DEV_FORCE_FORETELL',
 ]);
 
 /**
@@ -78,6 +82,16 @@ function skipStatusPhase(state) {
   return reduceStatusPhase(state, { type: 'CONFIRM_STATUS_PHASE' }) ?? state;
 }
 
+/** Give the living tyrant a blessing hand that contains the given edict. */
+function forceEdict(state, cardId) {
+  if (!isTwilightFall(state)) return state;
+  const tyrantId = Number(state.meta?.tyrantId);
+  if (!state.players.some((player) => Number(player.id) === tyrantId && !player.eliminated)) {
+    return state;
+  }
+  return withBlessing(state, forceBlessingHand(state.blessing, cardId));
+}
+
 /**
  * @param {object} helpers
  * @param {(state: object, at?: number) => object} helpers.startRound
@@ -99,6 +113,12 @@ export function reduceDevTools(state, action, helpers) {
 
     case 'DEV_SKIP_STATUS_PHASE':
       return skipStatusPhase(state);
+
+    case 'DEV_FORCE_CENSURE':
+      return forceEdict(state, CENSURE_BLESSING_ID);
+
+    case 'DEV_FORCE_FORETELL':
+      return forceEdict(state, FORETELL_BLESSING_ID);
 
     default:
       return null;

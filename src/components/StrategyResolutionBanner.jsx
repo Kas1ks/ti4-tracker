@@ -1,4 +1,4 @@
-import { STRATEGY_CARDS } from '../data/gameData';
+import { STRATEGY_CARDS as BASE_STRATEGY_CARDS } from '../data/gameData';
 import { useElapsedSeconds } from '../hooks/useTurnTimer';
 import { formatTime } from '../utils/game';
 
@@ -14,12 +14,13 @@ export function StrategyResolutionBanner({
   startedAt = null,
   canPlay = true,
   onResolve,
+  strategyCatalog = BASE_STRATEGY_CARDS,
 }) {
   const pending = myStatus === 'pending' || myStatus == null;
   const elapsed = useElapsedSeconds(startedAt, !!show && pending && Number.isFinite(startedAt));
   if (!show || !pending) return null;
 
-  const card = STRATEGY_CARDS.find(c => c.id === cardId) || null;
+  const card = (strategyCatalog || BASE_STRATEGY_CARDS).find(c => c.id === cardId) || null;
   const imperialOrdered = cardId === 8 && !canPlay;
 
   return (

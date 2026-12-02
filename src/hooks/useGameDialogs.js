@@ -6,7 +6,15 @@ import * as select from '../game/selectors';
  * Handlers that ask the user something before they reach the reducer.
  * Pure dispatches stay in App / components; only dialog-gated flows live here.
  */
-export function useGameDialogs({ game, dispatch, uiAlert, uiConfirm, uiForm, onNeedSpeakerPick }) {
+export function useGameDialogs({
+  game,
+  dispatch,
+  uiAlert,
+  uiConfirm,
+  uiForm,
+  onNeedSpeakerPick,
+  onNeedFallAppoint,
+}) {
   const { players } = game;
   const { speakerId } = game.meta;
   const { active: objectives, stage1Deck, stage2Deck } = game.objectives;
@@ -234,6 +242,10 @@ export function useGameDialogs({ game, dispatch, uiAlert, uiConfirm, uiForm, onN
   const playStrategyCard = (cardId) => {
     if (!activePlayer) return;
     if (cardId === 3) {
+      if (game.meta?.module === 'twilight-fall') {
+        onNeedFallAppoint?.();
+        return;
+      }
       onNeedSpeakerPick();
       return;
     }

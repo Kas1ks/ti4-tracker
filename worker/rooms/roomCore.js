@@ -566,6 +566,9 @@ export function publicRoomView(room, sessionOrToken = null) {
   let phase = 'setup';
   if (room.state?.isGameActive) phase = 'game';
   else if (milty?.status === 'drafting') phase = 'milty';
+  else if (room.state?.fallDraft?.phase && room.state.fallDraft.phase !== 'table') {
+    phase = 'twilight-fall';
+  }
 
   let session = null;
   if (typeof sessionOrToken === 'string') {

@@ -37,6 +37,7 @@ import { isVictoryActionAllowed, isVictoryReached } from './victory';
 import {
   mapPlayers,
   patchPlayer,
+  withBlessing,
   withMeta,
   withObjectives,
   withPolitics,
@@ -57,6 +58,18 @@ import { reduceDevTools } from './reducers/devTools';
 import { reducePoliticsPhase } from './reducers/politicsPhase';
 import { reduceStatusPhase } from './reducers/statusPhase';
 import { reduceSecretObjectives } from './reducers/secretObjectives';
+import { startNewRound } from './reducers/roundLifecycle';
+import {
+  assignFallCards,
+  keepFallCard,
+  pickFallKing,
+  pickFallSlice,
+  setFallSlot,
+  skipFallCards,
+} from '../twilightFall/draft.js';
+import { kingById } from '../twilightFall/kings.js';
+import { assignCensureTarget, emptyBlessing, pickBlessingCard } from '../twilightFall/blessings.js';
+import { isTwilightFall } from '../twilightFall/strategyCards.js';
 import { buildShuffledAgendaDeck } from './agendaDeck';
 import {
   canRevealPublicObjectives,
@@ -1119,6 +1132,11 @@ function beginStrategyPlay(state, cardId, at = Date.now()) {
   if (resolvedCardId == null || already.has(resolvedCardId)) return state;
   if (!player.cards.some(c => c.id === resolvedCardId)) return state;
 
+  // Twilight's Fall: base Сыграно/Пас only — no Tech / Imperial / Politics extras.
+  if (isTwilightFall(state)) {
+    return startStrategyResolution(state, resolvedCardId, at, { peekFirst: false });
+  }
+
   if (resolvedCardId === 7) {
     const withPoll = startStrategyResolution(state, 7, at);
     if (!strategyResolutionOf(withPoll).active) return state;
@@ -1684,6 +1702,8 @@ export function gameReducer(state, action) {
       return withMeta(state, { targetScore: action.value });
 
     case 'SET_EXPANSION': {
+      // Fall has no TE track and keeps PoK content fixed for its objective decks.
+      if (isTwilightFall(state)) return state;
       const isTe = action.expansion === 'te';
       const enabled = !!action.enabled;
       let usePok = state.meta.usePok;
@@ -1805,7 +1825,7 @@ export function gameReducer(state, action) {
     }
 
     case 'START_STARTING_TECH_DRAFT': {
-      if (!state.isGameActive) return state;
+      if (isTwilightFall(state) || !state.isGameActive) return state;
       const draft = startingTechDraftOf(state);
       if (!draft.needed || draft.active) return state;
       const needers = playersNeedingStartingTechDraft(state.players);
@@ -1824,6 +1844,7 @@ export function gameReducer(state, action) {
     }
 
     case 'SET_STARTING_TECH_PICK': {
+      if (isTwilightFall(state)) return state;
       const draft = startingTechDraftOf(state);
       if (!draft.active) return state;
       const player = state.players.find(p => p.id === action.playerId);
@@ -1852,6 +1873,7 @@ export function gameReducer(state, action) {
     }
 
     case 'CONFIRM_STARTING_TECH': {
+      if (isTwilightFall(state)) return state;
       const draft = startingTechDraftOf(state);
       if (!draft.active) return state;
       const player = state.players.find(p => p.id === action.playerId);
@@ -2091,40 +2113,221 @@ export function gameReducer(state, action) {
       return passImperialClaim(state, action.playerId, actionAt(action));
 
     case 'RESEARCH_TECH':
+      if (isTwilightFall(state)) return state;
       return researchTech(state, action.playerId, action.techId, {
         force: !!action.force,
         ignorePrereq: action.ignorePrereq,
       }, actionAt(action));
 
     case 'PASS_TECH_RESEARCH':
+      if (isTwilightFall(state)) return state;
       return passTechResearch(state, action.playerId, actionAt(action));
 
     case 'SET_TECH_IGNORE_PREREQ':
+      if (isTwilightFall(state)) return state;
       return setTechIgnorePrereq(state, action.playerId, !!action.enabled);
 
     case 'GRANT_TECH':
+      if (isTwilightFall(state)) return state;
       return grantTech(state, action.playerId, action.techId);
 
     case 'REVOKE_TECH':
+      if (isTwilightFall(state)) return state;
       return revokeTech(state, action.playerId, action.techId);
 
     case 'GRANT_BREAKTHROUGH':
+      if (isTwilightFall(state)) return state;
       return patchPlayer(state, action.playerId, () => ({ breakthrough: true }));
 
     case 'REVOKE_BREAKTHROUGH':
+      if (isTwilightFall(state)) return state;
       return patchPlayer(state, action.playerId, () => ({ breakthrough: false }));
 
     case 'TOGGLE_TECH':
+      if (isTwilightFall(state)) return state;
       return toggleTech(state, action.playerId, action.techId);
 
     case 'CLAIM_EXPEDITION_SLICE':
+      if (isTwilightFall(state)) return state;
       return claimExpeditionSlice(state, action.playerId, action.sliceId, action.cardId);
 
     case 'SET_EXPEDITION_SLICE':
+      if (isTwilightFall(state)) return state;
       return setExpeditionSlice(state, action.sliceId, action.playerId);
 
     case 'RESOLVE_THUNDERS_EDGE_CONTROL':
+      if (isTwilightFall(state)) return state;
       return resolveThundersEdgeControl(state, action.playerId, action.controllerId);
+
+    case 'FALL_SKIP_CARDS': {
+      if (!state.fallDraft) return state;
+      const nextDraft = skipFallCards(state.fallDraft);
+      if (nextDraft === state.fallDraft) return state;
+      return { ...state, fallDraft: nextDraft };
+    }
+
+    case 'FALL_KEEP':
+    case 'FALL_SET_SLOT':
+    case 'FALL_ASSIGN':
+    case 'FALL_PICK_SLICE':
+    case 'FALL_PICK_KING': {
+      if (!state.fallDraft) return state;
+      const nextDraft = action.type === 'FALL_KEEP'
+        ? keepFallCard(state.fallDraft, action.playerId, action.cardId)
+        : action.type === 'FALL_SET_SLOT'
+          ? setFallSlot(state.fallDraft, action.playerId, action.key, action.cardId)
+          : action.type === 'FALL_ASSIGN'
+            ? assignFallCards(state.fallDraft, action.playerId, action.slots || {})
+            : action.type === 'FALL_PICK_SLICE'
+              ? pickFallSlice(state.fallDraft, action.playerId, action.sliceIndex)
+              : pickFallKing(state.fallDraft, action.playerId, action.kingId);
+      if (nextDraft === state.fallDraft) return state;
+      return { ...state, fallDraft: nextDraft };
+    }
+
+    case 'FALL_TO_TABLE': {
+      const draft = state.fallDraft;
+      if (!draft || draft.phase !== 'map') return state;
+      const order = (draft.seatOrder || [])
+        .map((id) => Number(id))
+        .filter((id) => Number.isFinite(id));
+      if (!order.length) return state;
+      const byId = new Map(state.players.map((player) => [Number(player.id), player]));
+      const usePok = true;
+      const useTe = false;
+      const players = order.map((id) => {
+        const prev = byId.get(id) || {};
+        const seat = draft.players?.[String(id)] || {};
+        const king = kingById(seat.kingId);
+        return {
+          ...prev,
+          id,
+          name: String(seat.name || prev.name || `Игрок ${id}`).slice(0, 40),
+          factionId: null,
+          color: king?.color || prev.color || '',
+          secrets: 0,
+          extra: 0,
+          totalTime: prev.totalTime || 0,
+          damageDealt: prev.damageDealt || 0,
+          eliminated: false,
+          eliminatedRound: null,
+          breakthrough: false,
+          techIds: [],
+          startingTechIds: [],
+          cards: [],
+          playedCardIds: [],
+          strategyPlayed: false,
+          passed: false,
+          secretHand: [],
+          secretScored: [],
+          secretDraft: null,
+          secretCap: 3,
+          fall: {
+            kingId: seat.kingId || null,
+            priority: seat.assign?.priority ?? null,
+            homeTileId: seat.homeTileId ?? null,
+            homeCardId: seat.assign?.homeId ?? null,
+            fleetCardId: seat.assign?.fleetId ?? null,
+            echo: seat.echo || null,
+            slice: seat.slice ?? null,
+          },
+        };
+      });
+      const speaker = order[0];
+      return {
+        ...state,
+        isGameActive: true,
+        players,
+        meta: {
+          ...state.meta,
+          module: 'twilight-fall',
+          usePok,
+          useTe,
+          speakerId: speaker,
+          tyrantId: null,
+          isPoliticsActive: false,
+          isAgendaPhasePending: false,
+          roundNumber: 1,
+          strategyPickHistory: [],
+          roundTimes: [],
+          combatTime: 0,
+        },
+        objectives: {
+          ...state.objectives,
+          ...decksForExpansions({ usePok, useTe }),
+        },
+        vpTrack: {
+          custodiansPlayerId: null,
+          mecatolControllerId: null,
+          supportHolders: {},
+        },
+        secretObjectives: {
+          deck: [],
+          scored: [],
+          dealStarted: false,
+          draftPending: false,
+          pendingReveals: {},
+          overflows: {},
+        },
+        expedition: {
+          slices: emptyExpeditionSlices(),
+          completed: false,
+          controllerId: null,
+          placedById: null,
+          awaitingControlPick: false,
+        },
+        startingTechDraft: { ...EMPTY_STARTING_TECH_DRAFT, responses: {} },
+        blessing: emptyBlessing(),
+        fallDraft: { ...draft, phase: 'table' },
+      };
+    }
+
+    case 'SET_TYRANT': {
+      const playerId = Number(action.playerId);
+      if (!Number.isFinite(playerId)) return state;
+      if (!state.players.some((player) => Number(player.id) === playerId && !player.eliminated)) {
+        return state;
+      }
+      return withMeta(state, { tyrantId: playerId });
+    }
+
+    case 'PICK_BLESSING': {
+      if (!isTwilightFall(state) || !state.blessing?.showModal) return state;
+      if (state.blessing.awaitingTarget || state.blessing.awaitingPeek) return state;
+      const nextBlessing = pickBlessingCard(state.blessing, action.cardId);
+      if (nextBlessing === state.blessing) return state;
+      return withBlessing(state, nextBlessing);
+    }
+
+    case 'SET_CENSURE_TARGET': {
+      if (!isTwilightFall(state) || !state.blessing?.awaitingTarget) return state;
+      const playerId = Number(action.playerId);
+      if (!state.players.some((player) => Number(player.id) === playerId && !player.eliminated)) {
+        return state;
+      }
+      const nextBlessing = assignCensureTarget(state.blessing, playerId);
+      if (nextBlessing === state.blessing) return state;
+      return withBlessing(state, nextBlessing);
+    }
+
+    case 'FINISH_FORETELL': {
+      if (!isTwilightFall(state) || !state.blessing?.awaitingPeek) return state;
+      return withBlessing(state, {
+        awaitingPeek: false,
+        showModal: false,
+        revealShow: true,
+        hand: [],
+      });
+    }
+
+    case 'DISMISS_BLESSING_REVEAL': {
+      if (!isTwilightFall(state) || !state.blessing?.revealShow) return state;
+      const cleared = withBlessing(state, {
+        revealShow: false,
+        hand: [],
+      });
+      return startNewRound(withMeta(cleared, { isAgendaPhasePending: false }));
+    }
 
     // --- Whole-document changes ---
     case 'LOAD_STATE':

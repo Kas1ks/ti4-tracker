@@ -12,7 +12,7 @@ function toCsv(rows) {
 /** Flat per-game summary rows. */
 export function gamesToCsv(history) {
   const header = [
-    'id', 'date', 'savedAt', 'schema', 'rounds', 'players', 'target',
+    'id', 'date', 'savedAt', 'schema', 'module', 'rounds', 'players', 'target',
     'winner', 'winningFaction', 'pok', 'te', 'custodians', 'teController',
   ];
   const rows = [header];
@@ -22,6 +22,7 @@ export function gamesToCsv(history) {
       g.date,
       g.savedAt || '',
       g.sourceSchemaVersion ?? g.schemaVersion,
+      g.module || 'imperium',
       g.roundsCount,
       g.playerCount,
       g.targetScore,

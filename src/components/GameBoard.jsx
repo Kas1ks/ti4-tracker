@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ALL_FACTIONS } from '../data/gameData';
+import { playerIdentity } from '../twilightFall/playerIdentity';
 import { secretObjectiveById } from '../data/secretObjectives';
 import { formatTime } from '../utils/game';
 import { lawsOwnedByPlayer } from '../game/agendaDeck';
@@ -33,6 +33,8 @@ export function GameBoard({
   addCustomObjective,
   targetScore,
   speakerId,
+  tyrantId = null,
+  censurePlayerId = null,
   activeLaws = [],
   handleAddSecret,
   eliminatePlayer,
@@ -208,7 +210,7 @@ export function GameBoard({
                                                 if (!p) return null;
                                                 const hasPassed = !!passed[p.id];
                                                 const isCurrent = activePlayer && activePlayer.id === p.id;
-                                                const faction = ALL_FACTIONS.find(f => f.id === p.factionId);
+                                                const faction = playerIdentity(p);
                                                 const isBlack = p.color === '#000000' || p.color === '#090d16';
                                                 const cardBorderColor = isBlack ? '#f8fafc' : (p.color || '#3b82f6');
 
@@ -283,13 +285,21 @@ export function GameBoard({
                                               Цель: <span className="text-[var(--game-gold-bright)]">{targetScore} ПО</span>
                                             </span>
                                         </div>
+                                        {censurePlayerId != null && players.some((player) => Number(player.id) === Number(censurePlayerId)) && (
+                                          <div className="censure-banner" role="status">
+                                            <i className="fa-solid fa-ban" aria-hidden="true" />
+                                            <span>
+                                              Порицание: {players.find((player) => Number(player.id) === Number(censurePlayerId))?.name || 'игрок'} не может заключать сделки до конца следующей фазы статуса.
+                                            </span>
+                                          </div>
+                                        )}
 
                                         <div className="space-y-2.5 flex flex-col">
                                             {sortedPlayersForBoard.map(p => {
                                                 const score = getPlayerScore(p.id);
                                                 const maxScore = Math.max(...players.map(x => getPlayerScore(x.id)), 0);
                                                 const isLeader = score === maxScore && score > 0;
-                                                const faction = ALL_FACTIONS.find(f => f.id === p.factionId);
+                                                const faction = playerIdentity(p);
                                                 const isWinner = score >= targetScore;
 
                                                 const isBlack = p.color === '#000000' || p.color === '#090d16' || p.color === '#030712';
@@ -382,6 +392,24 @@ export function GameBoard({
                                                                                     <span className="sr-only">Спикер</span>
                                                                                 </span>
                                                                             )}
+                                                                            {tyrantId != null && p.id === tyrantId && !p.eliminated && (
+                                                                                <span
+                                                                                  title="Тиран"
+                                                                                  className="game-badge is-tyrant"
+                                                                                >
+                                                                                    <i className="fa-solid fa-crown text-[11px]" aria-hidden="true" />
+                                                                                    <span className="sr-only">Тиран</span>
+                                                                                </span>
+                                                                            )}
+                                                                            {censurePlayerId != null && Number(p.id) === Number(censurePlayerId) && !p.eliminated && (
+                                                                                <span
+                                                                                  title="Порицание: нельзя заключать сделки до конца следующей фазы статуса"
+                                                                                  className="game-badge is-censure !w-auto !h-6 gap-1 px-1.5"
+                                                                                >
+                                                                                    <i className="fa-solid fa-ban text-[11px]" aria-hidden="true" />
+                                                                                    <span className="text-[10px] font-extrabold">запрет</span>
+                                                                                </span>
+                                                                            )}
                                                                             {hasMecatolControl && (
                                                                                 <span
                                                                                   title={hasCustodiansVp
@@ -427,7 +455,7 @@ export function GameBoard({
                                                                                     <span className="inline-flex items-center -space-x-1.5">
                                                                                       {fromIds.map(fromId => {
                                                                                         const donor = players.find(x => x.id === fromId);
-                                                                                        const donorFaction = ALL_FACTIONS.find(f => f.id === donor?.factionId);
+                                                                                        const donorFaction = playerIdentity(donor);
                                                                                         const donorColor = donor?.color || donorFaction?.color || '#64748b';
                                                                                         return (
                                                                                           <span
@@ -608,7 +636,7 @@ export function GameBoard({
                                                                               </div>
                                                                               {players.filter(o => o.id !== p.id && !o.eliminated).map(o => {
                                                                                 const holds = supportHolders[o.id] === p.id;
-                                                                                const oFaction = ALL_FACTIONS.find(f => f.id === o.factionId);
+                                                                                const oFaction = playerIdentity(o);
                                                                                 const oColor = o.color || oFaction?.color || '#64748b';
                                                                                 return (
                                                                                   <label

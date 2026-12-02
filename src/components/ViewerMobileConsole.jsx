@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { ALL_FACTIONS, STRATEGY_CARDS } from '../data/gameData';
+import { ALL_FACTIONS, STRATEGY_CARDS as BASE_STRATEGY_CARDS } from '../data/gameData';
+import { strategyCardsFor } from '../twilightFall/strategyCards';
+import { playerIdentity } from '../twilightFall/playerIdentity';
 import { formatTime } from '../utils/game';
 import { lawsOwnedByPlayer } from '../game/agendaDeck';
 import { areAllStrategiesPlayed, isStrategyCardPlayed } from '../game/selectors';
@@ -42,6 +44,8 @@ export function ViewerMobileConsole({
   getPlayerScore,
   targetScore,
   speakerId,
+  tyrantId = null,
+  censurePlayerId = null,
   objectives = [],
   completions = {},
   scoring = null,
@@ -50,6 +54,7 @@ export function ViewerMobileConsole({
   resolvingCardId = null,
   usePok = false,
   useTe = false,
+  showTech = true,
   activeLaws = [],
   phaseHub = [],
 }) {
@@ -120,8 +125,11 @@ export function ViewerMobileConsole({
             getPlayerScore={getPlayerScore}
             targetScore={targetScore}
             speakerId={speakerId}
+            tyrantId={tyrantId}
+            censurePlayerId={censurePlayerId}
             activeLaws={activeLaws}
-            onOpenPlayerTech={setTechSheetPlayerId}
+            showTech={showTech}
+            onOpenPlayerTech={showTech ? setTechSheetPlayerId : undefined}
           />
         </div>
       </div>
@@ -151,7 +159,7 @@ export function ViewerMobileConsole({
         <div className="player-tabbar-safe" aria-hidden="true" />
       </nav>
 
-      {techSheetPlayerId != null && (
+      {showTech && techSheetPlayerId != null && (
         <PlayerTechSheet
           player={players.find(p => p.id === techSheetPlayerId) || null}
           usePok={usePok}
@@ -222,7 +230,9 @@ function ViewerTurnTab({
           {resolvingCardId != null && (
             <span className="text-amber-400/90">
               {' · '}
-              {STRATEGY_CARDS.find(c => c.id === resolvingCardId)?.name || `#${resolvingCardId}`}
+              {(BASE_STRATEGY_CARDS.find(c => c.id === resolvingCardId)
+                || strategyCardsFor('twilight-fall').find(c => c.id === resolvingCardId))?.name
+                || `#${resolvingCardId}`}
             </span>
           )}
         </div>
@@ -245,7 +255,7 @@ function ViewerTurnTab({
           if (!p) return null;
           const hasPassed = !!passed[p.id];
           const isCurrent = !!activePlayer && activePlayer.id === p.id && !hasPassed;
-          const faction = ALL_FACTIONS.find(f => f.id === p.factionId);
+          const faction = playerIdentity(p);
           const isBlack = p.color === '#000000' || p.color === '#090d16' || p.color === '#030712';
           const cardBorderColor = isBlack ? '#f8fafc' : (p.color || '#3b82f6');
           const playerCards = (p.cards || []).slice().sort((a, b) => a.initiative - b.initiative);
@@ -474,7 +484,10 @@ function ViewerTableTab({
   getPlayerScore,
   targetScore,
   speakerId,
+  tyrantId = null,
+  censurePlayerId = null,
   activeLaws = [],
+  showTech = true,
   onOpenPlayerTech,
 }) {
   const list = players
@@ -499,7 +512,7 @@ function ViewerTableTab({
 
       <div className="tbl-list">
         {list.map((p, idx) => {
-          const faction = ALL_FACTIONS.find(f => f.id === p.factionId);
+          const faction = playerIdentity(p);
           const score = getPlayerScore(p.id);
           const isCurrent = activePlayer?.id === p.id && !passed[p.id];
           const hasPassed = !!passed[p.id];
@@ -513,12 +526,13 @@ function ViewerTableTab({
                 ? 'Стратегия сыграна'
                 : 'В игре';
           const accent = p.color || '#64748b';
+          const RowTag = showTech && onOpenPlayerTech ? 'button' : 'div';
 
           return (
-            <button
+            <RowTag
               key={p.id}
-              type="button"
-              onClick={() => onOpenPlayerTech?.(p.id)}
+              type={RowTag === 'button' ? 'button' : undefined}
+              onClick={showTech && onOpenPlayerTech ? () => onOpenPlayerTech(p.id) : undefined}
               className={[
                 'tbl-row',
                 isCurrent ? 'is-current' : '',
@@ -537,6 +551,12 @@ function ViewerTableTab({
                 <div className="tbl-name-row">
                   <span className="tbl-name">{p.name}</span>
                   {p.id === speakerId && <span className="tbl-chip is-speaker">спикер</span>}
+                  {tyrantId != null && p.id === tyrantId && (
+                    <span className="tbl-chip is-tyrant">тиран</span>
+                  )}
+                  {censurePlayerId != null && Number(p.id) === Number(censurePlayerId) && (
+                    <span className="tbl-chip is-censure" title="Нельзя заключать сделки">запрет</span>
+                  )}
                   {playerLaws.length > 0 && (
                     <span
                       className={`tbl-chip is-law is-icon${playerLaws.length > 1 ? ' is-multi' : ''}`}
@@ -554,14 +574,14 @@ function ViewerTableTab({
                   <span className={`tbl-status ${isCurrent ? 'is-live' : ''} ${hasPassed ? 'is-out' : ''}`}>
                     {status}
                   </span>
-                  <TechPips techIds={p.techIds} />
+                  {showTech ? <TechPips techIds={p.techIds} /> : null}
                 </div>
               </div>
               <div className="tbl-score">
                 <span className="tbl-score-num">{score}</span>
                 <i className="fa-solid fa-atom tbl-score-ico" aria-hidden="true" />
               </div>
-            </button>
+            </RowTag>
           );
         })}
       </div>

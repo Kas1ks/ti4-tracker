@@ -590,6 +590,18 @@ body.hub-cinematic .modal-overlay > div[aria-modal="true"] {
   background: rgba(139, 92, 246, 0.12);
 }
 
+.tbl-chip.is-tyrant {
+  border-color: rgba(192, 132, 252, 0.55);
+  color: #e9d5ff;
+  background: rgba(126, 34, 206, 0.22);
+}
+
+.tbl-chip.is-censure {
+  border-color: rgba(244, 114, 182, 0.55);
+  color: #fecdd3;
+  background: rgba(136, 19, 55, 0.35);
+}
+
 .tbl-chip.is-law {
   border-color: rgba(196, 181, 253, 0.45);
   color: #ddd6fe;

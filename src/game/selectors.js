@@ -366,7 +366,8 @@ export function canMarkStrategyPlayed(state, playerId) {
   const resolution = state?.round?.strategyResolution;
   if (!resolution?.active) return false;
   if (strategyResponseOf(resolution, playerId) !== 'pending') return false;
-  if (resolution.cardId !== 8) return true;
+  // Twilight's Fall: no Imperial speaker-order gate.
+  if (state?.meta?.module === 'twilight-fall' || resolution.cardId !== 8) return true;
 
   for (const seat of speakerClockwiseOrder(state)) {
     if (String(seat.id) === String(playerId)) return true;

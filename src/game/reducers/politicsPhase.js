@@ -260,6 +260,8 @@ const POLITICS_ACTIONS = new Set([
 
 export function reducePoliticsPhase(state, action) {
   if (!POLITICS_ACTIONS.has(action.type)) return null;
+  // Twilight Fall replaces Politics with Blessing — ignore agenda/law actions.
+  if (state?.meta?.module === 'twilight-fall') return state;
 
   switch (action.type) {
     case 'TOGGLE_POLITICS_ACTIVE':

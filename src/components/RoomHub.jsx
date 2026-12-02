@@ -11,6 +11,47 @@ import { HubHudBottom, HubHudTop } from './HubChromeFrame';
 import { HubCosmosBackdrop } from './HubCosmosBackdrop';
 import { PwaInstallBanner } from './PwaInstallBanner';
 
+function FallStepper({ label, value, min, max, onChange }) {
+  const clamp = (n) => Math.min(max, Math.max(min, n));
+  return (
+    <label className="milty-create-stepper">
+      <span className="milty-create-label">{label}</span>
+      <div className="milty-create-stepper__ctrl">
+        <button
+          type="button"
+          className="milty-create-stepper__btn"
+          disabled={value <= min}
+          onClick={() => onChange(clamp(value - 1))}
+          aria-label="Меньше"
+        >
+          <i className="fa-solid fa-minus" aria-hidden="true" />
+        </button>
+        <input
+          type="text"
+          inputMode="numeric"
+          value={value}
+          onChange={(event) => {
+            const raw = event.target.value.replace(/[^\d]/g, '');
+            if (raw === '') return;
+            onChange(clamp(Number(raw)));
+          }}
+          className="milty-create-stepper__input"
+          aria-label={label}
+        />
+        <button
+          type="button"
+          className="milty-create-stepper__btn"
+          disabled={value >= max}
+          onClick={() => onChange(clamp(value + 1))}
+          aria-label="Больше"
+        >
+          <i className="fa-solid fa-plus" aria-hidden="true" />
+        </button>
+      </div>
+    </label>
+  );
+}
+
 /** Map server hub card (+ optional local seat meta) into UI party row.
  * Room join codes stay internal — never shown as the party title. */
 function partyFromHubCard(card, meta, index = 0) {
@@ -57,8 +98,15 @@ export function RoomHub({
   onOpenGuide,
   onOpenMilty,
   onCreateWithMilty,
+  onCreateFall,
 }) {
-  const [view, setView] = useState('hub'); // hub | join | claim-host | extras | create-choose
+  const [view, setView] = useState('hub'); // hub | join | claim-host | extras | create-module | create-choose | create-fall
+  const [fallCount, setFallCount] = useState(6);
+  const [fallNames, setFallNames] = useState(() => (
+    Array.from({ length: 6 }, (_, i) => `Игрок ${i + 1}`)
+  ));
+  const [fallSlices, setFallSlices] = useState(8);
+  const [fallKings, setFallKings] = useState(8);
   const [joinCode, setJoinCode] = useState('');
   /** Room chosen from «Активные партии» — kept private, never shown in the code field. */
   const [selectedRoomId, setSelectedRoomId] = useState(null);
@@ -555,7 +603,7 @@ export function RoomHub({
     );
   }
 
-  if (view === 'create-choose') {
+  if (view === 'create-module') {
     return (
       <div className="hub-shell hub-shell--column">
         <HubCosmosBackdrop />
@@ -563,6 +611,149 @@ export function RoomHub({
         <div className="hub-main hub-main--focus">
           <div className="hub-stage">
             <button type="button" onClick={() => setView('hub')} className="hub-back">
+              <i className="fa-solid fa-arrow-left" aria-hidden="true" />
+              Назад
+            </button>
+            <header className="hub-stage-head">
+              <h1 className="hub-stage-title">Тип партии</h1>
+              <p className="hub-stage-sub">Сумерки империи или Падение сумерек</p>
+            </header>
+            <div className="hub-cta-stack" style={{ gap: '0.75rem' }}>
+              <button
+                type="button"
+                disabled={connecting}
+                className="hub-cta-primary"
+                aria-label="Сумерки империи"
+                onClick={() => setView('create-choose')}
+              >
+                <span className="hub-cta-label">
+                  <i className="fa-solid fa-chess-king" aria-hidden="true" />
+                  Сумерки империи
+                </span>
+                <i className="fa-solid fa-chevron-right hub-cta-chevron" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={connecting}
+                className="hub-cta-secondary"
+                aria-label="Падение сумерек"
+                onClick={() => setView('create-fall')}
+              >
+                <span className="hub-cta-label">
+                  <i className="fa-solid fa-moon" aria-hidden="true" />
+                  Падение сумерек
+                </span>
+                <i className="fa-solid fa-chevron-right hub-cta-chevron" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (view === 'create-fall') {
+    return (
+      <div className="hub-shell hub-shell--column">
+        <HubCosmosBackdrop />
+        {topbar}
+        <div className="hub-main hub-main--focus">
+          <div className="hub-stage">
+            <button type="button" onClick={() => setView('create-module')} className="hub-back">
+              <i className="fa-solid fa-arrow-left" aria-hidden="true" />
+              Назад
+            </button>
+            <header className="hub-stage-head">
+              <h1 className="hub-stage-title">Падение сумерек</h1>
+              <p className="hub-stage-sub">
+                Сначала драфт карт, слайсов и королей. Стол после драфта — обычная партия.
+              </p>
+            </header>
+            <div className="tf-count-row">
+              {[3, 4, 5, 6].map((count) => (
+                <button
+                  key={count}
+                  type="button"
+                  className={`tf-count${fallCount === count ? ' is-on' : ''}`}
+                  onClick={() => {
+                    setFallCount(count);
+                    setFallNames((prev) => {
+                      const next = [...prev];
+                      while (next.length < count) next.push(`Игрок ${next.length + 1}`);
+                      return next.slice(0, count);
+                    });
+                    setFallSlices((current) => Math.max(count, current));
+                    setFallKings((current) => Math.min(8, Math.max(count, current)));
+                  }}
+                >
+                  {count}
+                </button>
+              ))}
+            </div>
+            <ul className="milty-create-roster-list tf-roster">
+              {fallNames.slice(0, fallCount).map((name, i) => (
+                <li key={i} className="milty-create-roster-row">
+                  <span className="milty-create-roster-idx" aria-hidden="true">{i + 1}</span>
+                  <input
+                    value={name}
+                    maxLength={40}
+                    onChange={(e) => {
+                      const next = [...fallNames];
+                      next[i] = e.target.value;
+                      setFallNames(next);
+                    }}
+                    className="milty-create-roster-input"
+                    placeholder={`Игрок ${i + 1}`}
+                    aria-label={`Игрок ${i + 1}`}
+                  />
+                </li>
+              ))}
+            </ul>
+            <div className="milty-create-pool tf-roster">
+              <FallStepper
+                label="Слайсов в драфте"
+                value={fallSlices}
+                min={fallCount}
+                max={12}
+                onChange={setFallSlices}
+              />
+              <FallStepper
+                label="Королей в драфте"
+                value={fallKings}
+                min={fallCount}
+                max={8}
+                onChange={setFallKings}
+              />
+            </div>
+            <button
+              type="button"
+              disabled={connecting}
+              className="hub-cta-primary"
+              onClick={() => onCreateFall?.({
+                count: fallCount,
+                names: fallNames.slice(0, fallCount).map((n, i) => n.trim() || `Игрок ${i + 1}`),
+                sliceCount: fallSlices,
+                kingCount: fallKings,
+              })}
+            >
+              <span className="hub-cta-label">
+                {connecting ? 'Создание…' : 'Создать драфт'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (view === 'create-choose') {
+    return (
+      <div className="hub-shell hub-shell--column">
+        <HubCosmosBackdrop />
+        {topbar}
+        <div className="hub-main hub-main--focus">
+          <div className="hub-stage">
+            <button type="button" onClick={() => setView('create-module')} className="hub-back">
               <i className="fa-solid fa-arrow-left" aria-hidden="true" />
               Назад
             </button>
@@ -697,7 +888,7 @@ export function RoomHub({
                 <button
                   type="button"
                   disabled={connecting}
-                  onClick={() => setView('create-choose')}
+                  onClick={() => setView('create-module')}
                   className="hub-cta-primary"
                 >
                   <span className="hub-cta-label">

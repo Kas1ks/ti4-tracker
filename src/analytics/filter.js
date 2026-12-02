@@ -1,12 +1,16 @@
+import { GAME_MODULES, normalizeGameModule } from './gameRecord.js';
+
 /**
  * Client-side filters for analytics history.
  * @typedef {object} HistoryFilters
+ * @property {'imperium'|'twilight-fall'} [module]
  * @property {'all'|'base'|'pok'|'te'|'pok_te'} [expansions]
  * @property {number|null} [playerCount]  exact seat count, or null for any
  * @property {string} [winner]  player name substring (case-insensitive)
  */
 
 export const DEFAULT_HISTORY_FILTERS = {
+  module: GAME_MODULES.IMPERIUM,
   expansions: 'all',
   playerCount: null,
   winner: '',
@@ -33,6 +37,7 @@ function expansionsMatch(game, mode) {
 /** Apply UI filters; expects already-normalized records. */
 export function filterHistory(history, filters = DEFAULT_HISTORY_FILTERS) {
   const list = Array.isArray(history) ? history : [];
+  const module = normalizeGameModule(filters.module ?? DEFAULT_HISTORY_FILTERS.module);
   const expansions = filters.expansions || 'all';
   const playerCount = filters.playerCount == null || filters.playerCount === ''
     ? null
@@ -40,7 +45,9 @@ export function filterHistory(history, filters = DEFAULT_HISTORY_FILTERS) {
   const winnerQ = String(filters.winner || '').trim().toLowerCase();
 
   return list.filter((game) => {
-    if (!expansionsMatch(game, expansions)) return false;
+    if (normalizeGameModule(game.module) !== module) return false;
+    // Expansion filters apply only to Imperium parties.
+    if (module === GAME_MODULES.IMPERIUM && !expansionsMatch(game, expansions)) return false;
     if (Number.isFinite(playerCount) && playerCount > 0) {
       const n = game.playerCount || (game.players || []).length;
       if (n !== playerCount) return false;

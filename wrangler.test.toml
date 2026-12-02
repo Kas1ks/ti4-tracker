@@ -1,0 +1,48 @@
+# Minimal Worker config for @cloudflare/vitest-plugin (no static assets).
+name = "ti4-tracker-test"
+main = "worker/index.js"
+compatibility_date = "2024-12-01"
+
+[vars]
+ROOM_CREATE_SECRET = "do-test-secret"
+ADMIN_PIN = "do-test-pin"
+
+[[durable_objects.bindings]]
+name = "GAME_ROOMS"
+class_name = "GameRoom"
+
+[[durable_objects.bindings]]
+name = "ROOM_DIRECTORY"
+class_name = "RoomDirectory"
+
+[[durable_objects.bindings]]
+name = "MILTY_DRAFTS"
+class_name = "MiltyDraft"
+
+[[durable_objects.bindings]]
+name = "STATS_STORE"
+class_name = "StatsStore"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMIT"
+class_name = "RateLimitGate"
+
+[[migrations]]
+tag = "v1-game-rooms"
+new_sqlite_classes = ["GameRoom"]
+
+[[migrations]]
+tag = "v2-room-directory"
+new_sqlite_classes = ["RoomDirectory"]
+
+[[migrations]]
+tag = "v3-milty-drafts"
+new_sqlite_classes = ["MiltyDraft"]
+
+[[migrations]]
+tag = "v4-stats-store"
+new_sqlite_classes = ["StatsStore"]
+
+[[migrations]]
+tag = "v5-rate-limit"
+new_sqlite_classes = ["RateLimitGate"]

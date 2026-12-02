@@ -1,5 +1,21 @@
 import { normalizeStoredBin } from './StatsStore.js';
 import {
+  createMemoryStatsState,
+  memoryClearGames,
+  memoryDeleteGame,
+  memoryFromLegacyBin,
+  memoryGetSave,
+  memoryListGames,
+  memoryMergeImport,
+  memoryPruneExpiredSaves,
+  memoryPutSave,
+  memoryToLegacyBin,
+  memoryUpsertGame,
+  normalizeMeta,
+  resolveSaveTtlMs,
+  DEFAULT_STATS_LIMIT,
+} from './statsCore.js';
+import {
   fetchJsonBinBin,
   isJsonBinConfigured,
 } from '../jsonbin.js';
@@ -7,7 +23,7 @@ import {
 const IMPORT_RETRY_MS = 5 * 60 * 1000;
 
 /** In-memory fallback for Vite middleware (no DO binding). */
-let memoryBin = normalizeStoredBin(null);
+let memoryState = createMemoryStatsState();
 let memoryChain = Promise.resolve();
 
 export function hasStatsStore(env) {
@@ -24,12 +40,6 @@ async function doFetch(env, path, init) {
   return stub.fetch(new Request(`https://stats-store${path}`, init));
 }
 
-async function loadFromDo(env) {
-  const res = await doFetch(env, '/bin', { method: 'GET' });
-  if (!res.ok) throw new Error(`stats-do-get-${res.status}`);
-  return normalizeStoredBin(await res.json());
-}
-
 async function mutateDo(env, body) {
   const res = await doFetch(env, '/mutate', {
     method: 'POST',
@@ -44,9 +54,11 @@ async function mutateDo(env, body) {
     } catch {
       /* ignore */
     }
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
   }
-  return normalizeStoredBin(await res.json());
+  return res.json();
 }
 
 /**
@@ -58,86 +70,117 @@ export function isCloudStatsConfigured(env) {
   return env?.DEV === 'true' || env?.ALLOW_VITE_SECRET_FALLBACK === '1';
 }
 
-async function maybeBootstrapFromJsonbin(env, bin) {
-  if (bin.meta?.importedFromJsonbin) return bin;
-  if (!isJsonBinConfigured(env)) return bin;
-  const attemptedAt = Number(bin.meta?.importAttemptedAt) || 0;
-  if (attemptedAt && Date.now() - attemptedAt < IMPORT_RETRY_MS) {
-    return bin;
-  }
+async function memoryRun(fn) {
+  const run = memoryChain.then(async () => fn(memoryState));
+  memoryChain = run.then(() => undefined, () => undefined);
+  return run;
+}
 
-  try {
-    const remote = await fetchJsonBinBin(env);
-    if (hasStatsStore(env)) {
-      return mutateDo(env, {
+async function readDoMeta(env) {
+  const res = await doFetch(env, '/meta', { method: 'GET' });
+  if (!res.ok) throw new Error(`stats-do-meta-${res.status}`);
+  const data = await res.json();
+  return normalizeMeta(data?.meta);
+}
+
+async function maybeBootstrapFromJsonbin(env) {
+  if (hasStatsStore(env)) {
+    const meta = await readDoMeta(env);
+    if (meta.importedFromJsonbin) return;
+    if (!isJsonBinConfigured(env)) return;
+    const attemptedAt = Number(meta.importAttemptedAt) || 0;
+    if (attemptedAt && Date.now() - attemptedAt < IMPORT_RETRY_MS) return;
+    try {
+      const remote = await fetchJsonBinBin(env);
+      await mutateDo(env, {
         op: 'mergeImport',
         history: remote.history,
         saves: remote.saves,
       });
-    }
-    const byId = new Map();
-    for (const g of remote.history || []) {
-      if (g?.id != null) byId.set(String(g.id), g);
-    }
-    for (const g of bin.history) {
-      if (g?.id != null) byId.set(String(g.id), g);
-    }
-    memoryBin = normalizeStoredBin({
-      history: [...byId.values()].sort((a, b) => {
-        const ta = Date.parse(a?.savedAt || 0) || Number(a?.id) || 0;
-        const tb = Date.parse(b?.savedAt || 0) || Number(b?.id) || 0;
-        return tb - ta;
-      }),
-      saves: { ...(remote.saves || {}), ...bin.saves },
-      meta: { importedFromJsonbin: true, importAttemptedAt: Date.now() },
-    });
-    return memoryBin;
-  } catch (err) {
-    console.error('[statsBin] jsonbin bootstrap failed', err);
-    if (hasStatsStore(env)) {
+    } catch (err) {
+      console.error('[statsBin] jsonbin bootstrap failed', err);
       try {
         await mutateDo(env, { op: 'markImportAttempt' });
       } catch {
         /* ignore */
       }
-      return normalizeStoredBin({
-        ...bin,
-        meta: { ...bin.meta, importAttemptedAt: Date.now() },
-      });
     }
-    memoryBin = normalizeStoredBin({
-      ...bin,
-      meta: { ...bin.meta, importAttemptedAt: Date.now() },
+    return;
+  }
+
+  const meta = memoryState.meta;
+  if (meta?.importedFromJsonbin) return;
+  if (!isJsonBinConfigured(env)) return;
+  const attemptedAt = Number(meta?.importAttemptedAt) || 0;
+  if (attemptedAt && Date.now() - attemptedAt < IMPORT_RETRY_MS) return;
+
+  try {
+    const remote = await fetchJsonBinBin(env);
+    await memoryRun((state) => {
+      memoryMergeImport(state, remote.history, remote.saves, {
+        ttlMs: resolveSaveTtlMs(env),
+      });
     });
-    return memoryBin;
+  } catch (err) {
+    console.error('[statsBin] jsonbin bootstrap failed', err);
+    await memoryRun((state) => {
+      state.meta = normalizeMeta({
+        ...state.meta,
+        importAttemptedAt: Date.now(),
+      });
+    });
   }
 }
 
-/** Read company stats bin (DO or memory), with rare JSONBin bootstrap. */
+/** @deprecated Prefer listCloudHistory / getCloudSave — full dump. */
 export async function getCloudBin(env) {
-  let bin;
+  await maybeBootstrapFromJsonbin(env);
   if (hasStatsStore(env)) {
-    bin = await loadFromDo(env);
-  } else {
-    bin = normalizeStoredBin(memoryBin);
+    const res = await doFetch(env, '/bin', { method: 'GET' });
+    if (!res.ok) throw new Error(`stats-do-get-${res.status}`);
+    return normalizeStoredBin(await res.json());
   }
-  return maybeBootstrapFromJsonbin(env, bin);
+  return memoryRun((state) => {
+    memoryPruneExpiredSaves(state);
+    return memoryToLegacyBin(state);
+  });
 }
 
-async function memoryMutate(mutator) {
-  const run = memoryChain.then(async () => {
-    const history = memoryBin.history.slice();
-    const saves = { ...memoryBin.saves };
-    const result = await mutator({ history, saves });
-    memoryBin = normalizeStoredBin({
-      history,
-      saves,
-      meta: memoryBin.meta,
-    });
-    return { result, history: memoryBin.history };
+/**
+ * Paginated company game history (newest first).
+ * @returns {Promise<{ history: object[], nextCursor: string|null, total: number }>}
+ */
+export async function listCloudHistory(env, { limit = DEFAULT_STATS_LIMIT, cursor = null } = {}) {
+  await maybeBootstrapFromJsonbin(env);
+  if (hasStatsStore(env)) {
+    const qs = new URLSearchParams();
+    if (limit != null) qs.set('limit', String(limit));
+    if (cursor) qs.set('cursor', String(cursor));
+    const res = await doFetch(env, `/games?${qs}`, { method: 'GET' });
+    if (!res.ok) throw new Error(`stats-do-games-${res.status}`);
+    const data = await res.json();
+    return {
+      history: Array.isArray(data?.history) ? data.history : [],
+      nextCursor: data?.nextCursor || null,
+      total: Number(data?.total) || 0,
+    };
+  }
+  return memoryRun((state) => {
+    memoryPruneExpiredSaves(state);
+    return memoryListGames(state, { limit, cursor });
   });
-  memoryChain = run.then(() => undefined, () => undefined);
-  return run;
+}
+
+export async function getCloudSave(env, code) {
+  await maybeBootstrapFromJsonbin(env);
+  if (hasStatsStore(env)) {
+    const res = await doFetch(env, `/saves/${encodeURIComponent(code)}`, { method: 'GET' });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`stats-do-save-${res.status}`);
+    const data = await res.json();
+    return data?.state ?? null;
+  }
+  return memoryRun((state) => memoryGetSave(state, code));
 }
 
 export async function appendGameRecord(env, record) {
@@ -145,19 +188,22 @@ export async function appendGameRecord(env, record) {
     await mutateDo(env, { op: 'unshiftHistory', record });
     return;
   }
-  await memoryMutate(({ history }) => {
-    history.unshift(record);
+  await memoryRun((state) => {
+    memoryUpsertGame(state, record);
   });
 }
 
 export async function putCloudSave(env, code, state) {
   if (hasStatsStore(env)) {
-    await mutateDo(env, { op: 'putSave', code, state });
-    return;
+    const data = await mutateDo(env, { op: 'putSave', code, state });
+    return {
+      code: data?.code || code,
+      expiresAt: data?.expiresAt || null,
+    };
   }
-  await memoryMutate(({ saves }) => {
-    saves[code] = state;
-  });
+  return memoryRun((mem) => memoryPutSave(mem, code, state, {
+    ttlMs: resolveSaveTtlMs(env),
+  }));
 }
 
 export async function clearCloudHistory(env) {
@@ -165,35 +211,26 @@ export async function clearCloudHistory(env) {
     await mutateDo(env, { op: 'clearHistory' });
     return;
   }
-  await memoryMutate(({ history }) => {
-    history.length = 0;
+  await memoryRun((state) => {
+    memoryClearGames(state);
   });
 }
 
 export async function deleteCloudHistoryId(env, gameId) {
   if (hasStatsStore(env)) {
-    const result = await mutateDo(env, { op: 'deleteHistoryId', gameId: String(gameId) });
-    return result.history;
+    await mutateDo(env, { op: 'deleteHistoryId', gameId: String(gameId) });
+    return true;
   }
-  const { history } = await memoryMutate(({ history }) => {
-    const gameIdRaw = String(gameId);
-    const n = Number(gameIdRaw);
-    const next = history.filter((g) => String(g?.id) !== gameIdRaw && g?.id !== n);
-    history.length = 0;
-    history.push(...next);
-    return [...history];
-  });
-  return history;
+  return memoryRun((state) => memoryDeleteGame(state, gameId));
 }
 
 /**
- * @deprecated Prefer named helpers; kept for any leftover callers.
- * Generic mutator uses a single DO replace op to avoid GET/PUT races.
+ * @deprecated Prefer named helpers.
  */
 export function withCloudBinLock(env, mutator) {
   if (hasStatsStore(env)) {
     return (async () => {
-      const bin = await loadFromDo(env);
+      const bin = await getCloudBin(env);
       const history = bin.history.slice();
       const saves = { ...bin.saves };
       const result = await mutator({ history, saves });
@@ -206,10 +243,22 @@ export function withCloudBinLock(env, mutator) {
       return result;
     })();
   }
-  return memoryMutate(mutator).then((x) => x.result);
+  return memoryRun(async (state) => {
+    const legacy = memoryToLegacyBin(state);
+    const history = legacy.history.slice();
+    const saves = { ...legacy.saves };
+    const result = await mutator({ history, saves });
+    const next = memoryFromLegacyBin({
+      history,
+      saves,
+      meta: state.meta,
+    });
+    memoryState = next;
+    return result;
+  });
 }
 
-/** Test helper: reset memory bin. */
+/** Test helper: reset memory store. */
 export function resetMemoryStatsBin() {
-  memoryBin = normalizeStoredBin(null);
+  memoryState = createMemoryStatsState();
 }

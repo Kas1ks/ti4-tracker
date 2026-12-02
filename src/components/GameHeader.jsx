@@ -163,6 +163,8 @@ export function GameHeader({
   onOpenTech,
   onOpenActiveLaws,
   activeLawsCount = 0,
+  onOpenBlessingDeck,
+  blessingDeckCount = 0,
   onUndoLast,
   canUndo = false,
   onOpenCombat,
@@ -189,10 +191,11 @@ export function GameHeader({
   const canUndoLast = isAdmin && typeof onUndoLast === 'function';
   const canPushSettings = !!canUsePush && typeof onOpenPushSettings === 'function';
   const canViewLaws = typeof onOpenActiveLaws === 'function';
+  const canViewBlessingDeck = typeof onOpenBlessingDeck === 'function';
 
   const canRepublish = isAdmin && isGameActive && !room?.roomId && typeof onRepublishRoom === 'function';
   const hasMoreItems = canPhases || canExport || canEndGame || canUndoLast || canPushSettings
-    || canViewLaws || canRepublish || typeof onOpenScoredSecrets === 'function';
+    || canViewLaws || canViewBlessingDeck || canRepublish || typeof onOpenScoredSecrets === 'function';
   const leaveButton = typeof onLeaveRoom === 'function' && isViewer ? (
     <button
       type="button"
@@ -338,6 +341,18 @@ export function GameHeader({
                     )}
                   </button>
                 )}
+                {canViewBlessingDeck && (
+                  <button
+                    type="button"
+                    onClick={onOpenBlessingDeck}
+                    className={`${CTRL} game-header-btn`}
+                    title="Колода благословения"
+                  >
+                    <i className="fa-solid fa-book" aria-hidden="true" />
+                    <span className="max-md:hidden">Эдикты</span>
+                    <span className="game-header-laws-count">{blessingDeckCount}</span>
+                  </button>
+                )}
                 {hasMoreItems && (
                   <HeaderMoreMenu
                     canPhases={canPhases}
@@ -346,6 +361,7 @@ export function GameHeader({
                     canCombat={canCombat}
                     canPushSettings={canPushSettings}
                     canViewLaws={canViewLaws}
+                    canViewBlessingDeck={canViewBlessingDeck}
                     isPoliticsActive={isPoliticsActive}
                     onTogglePolitics={onTogglePolitics}
                     onExport={onExport}
@@ -358,6 +374,8 @@ export function GameHeader({
                     onOpenStats={onOpenStats}
                     onOpenActiveLaws={onOpenActiveLaws}
                     activeLawsCount={activeLawsCount}
+                    onOpenBlessingDeck={onOpenBlessingDeck}
+                    blessingDeckCount={blessingDeckCount}
                     onOpenPushSettings={onOpenPushSettings}
                     canRepublish={canRepublish}
                     onRepublishRoom={onRepublishRoom}
@@ -454,6 +472,18 @@ export function GameHeader({
                     )}
                   </button>
                 )}
+                {canViewBlessingDeck && (
+                  <button
+                    type="button"
+                    onClick={onOpenBlessingDeck}
+                    className={`${CTRL} game-header-btn !px-2.5`}
+                    title="Колода благословения"
+                    aria-label="Колода благословения"
+                  >
+                    <i className="fa-solid fa-book" aria-hidden="true" />
+                    <span className="game-header-laws-count">{blessingDeckCount}</span>
+                  </button>
+                )}
                 <HeaderMoreMenu
                   compact
                   canPhases={canPhases}
@@ -462,6 +492,7 @@ export function GameHeader({
                   canCombat={canCombat}
                   canPushSettings={canPushSettings}
                   canViewLaws={canViewLaws}
+                  canViewBlessingDeck={canViewBlessingDeck}
                   isPoliticsActive={isPoliticsActive}
                   onTogglePolitics={onTogglePolitics}
                   onExport={onExport}
@@ -474,6 +505,8 @@ export function GameHeader({
                   onOpenStats={onOpenStats}
                   onOpenActiveLaws={onOpenActiveLaws}
                   activeLawsCount={activeLawsCount}
+                  onOpenBlessingDeck={onOpenBlessingDeck}
+                  blessingDeckCount={blessingDeckCount}
                   onOpenPushSettings={onOpenPushSettings}
                   canRepublish={canRepublish}
                   onRepublishRoom={onRepublishRoom}
@@ -512,6 +545,7 @@ function HeaderMoreMenu({
   canCombat = false,
   canPushSettings = false,
   canViewLaws = false,
+  canViewBlessingDeck = false,
   isPoliticsActive,
   onTogglePolitics,
   onExport,
@@ -524,6 +558,8 @@ function HeaderMoreMenu({
   onOpenStats,
   onOpenActiveLaws,
   activeLawsCount = 0,
+  onOpenBlessingDeck,
+  blessingDeckCount = 0,
   onOpenPushSettings,
   canRepublish = false,
   onRepublishRoom,
@@ -581,7 +617,7 @@ function HeaderMoreMenu({
 
       {open && (
         <div id={menuId} role="menu" className="hdr-more-panel">
-          {canPhases && (
+          {canPhases && typeof onTogglePolitics === 'function' && (
             <div role="menuitem" className="hdr-more-item is-toggle">
               <span className="hdr-more-ico is-gold" aria-hidden="true">
                 <i className="fa-solid fa-landmark" />
@@ -616,6 +652,26 @@ function HeaderMoreMenu({
                 <span className="hdr-more-title">Активные законы</span>
                 <span className="hdr-more-desc">
                   {activeLawsCount > 0 ? `${activeLawsCount} в игре` : 'Пока пусто'}
+                </span>
+              </div>
+              <i className="fa-solid fa-chevron-right hdr-more-chev" aria-hidden="true" />
+            </button>
+          )}
+
+          {canViewBlessingDeck && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={runAndClose(onOpenBlessingDeck)}
+              className="hdr-more-item"
+            >
+              <span className="hdr-more-ico is-gold" aria-hidden="true">
+                <i className="fa-solid fa-book" />
+              </span>
+              <div className="hdr-more-copy">
+                <span className="hdr-more-title">Колода благословения</span>
+                <span className="hdr-more-desc">
+                  {blessingDeckCount} эдиктов в колоде
                 </span>
               </div>
               <i className="fa-solid fa-chevron-right hdr-more-chev" aria-hidden="true" />

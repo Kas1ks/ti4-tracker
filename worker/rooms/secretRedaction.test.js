@@ -91,4 +91,36 @@ describe('redactStateForSession', () => {
     const out = redactStateForSession(state, { role: ROLES.VIEWER });
     expect(out.players[0].secretHand).toEqual(['secret_a', 'secret_b']);
   });
+
+  it('hides blessing hand from host; tyrant seat still sees it', () => {
+    const state = {
+      ...baseState(),
+      meta: { module: 'twilight-fall', tyrantId: 2 },
+      blessing: {
+        showModal: true,
+        revealShow: false,
+        deck: [1, 2, 3],
+        discard: [],
+        hand: [4, 5, 6],
+        chosenId: null,
+      },
+    };
+    const host = redactStateForSession(state, { role: ROLES.ADMIN });
+    expect(host.blessing.hand).toEqual([]);
+    expect(host.blessing.handCount).toBe(3);
+    expect(host.players[0].secretHand).toEqual(['secret_a', 'secret_b']);
+
+    const tyrant = redactStateForSession(state, {
+      role: ROLES.PLAYER,
+      seatPlayerId: 2,
+    });
+    expect(tyrant.blessing.hand).toEqual([4, 5, 6]);
+
+    const other = redactStateForSession(state, {
+      role: ROLES.PLAYER,
+      seatPlayerId: 1,
+    });
+    expect(other.blessing.hand).toEqual([]);
+    expect(other.blessing.handCount).toBe(3);
+  });
 });

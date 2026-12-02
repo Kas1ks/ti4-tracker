@@ -1,6 +1,6 @@
-import { ALL_FACTIONS } from '../data/gameData';
 import { formatTime } from '../utils/game';
 import { isStrategyCardPlayed } from '../game/selectors';
+import { playerIdentity } from '../twilightFall/playerIdentity';
 
 function strategyShortName(card) {
   return String(card.ruName || card.name || '').replace(/^\d+\.\s*/, '');
@@ -34,12 +34,13 @@ export function ActiveTurnBar({
   canNextTurn = true,
   canCombat = true,
 }) {
-  const faction = ALL_FACTIONS.find((f) => f.id === activePlayer.factionId);
+  const identity = playerIdentity(activePlayer);
   const isBlack =
     activePlayer.color === '#000000' ||
     activePlayer.color === '#090d16' ||
+    activePlayer.color === '#18181b' ||
     activePlayer.color === '#030712';
-  const accent = isBlack ? '#94a3b8' : activePlayer.color || '#3b82f6';
+  const accent = isBlack ? '#94a3b8' : activePlayer.color || identity.color || '#3b82f6';
 
   return (
     <div className="game-turn-bar" style={{ '--player-accent': accent }}>
@@ -49,11 +50,22 @@ export function ActiveTurnBar({
             className="game-turn-faction-mark"
             style={{ boxShadow: `0 0 16px color-mix(in srgb, ${accent} 55%, transparent)` }}
           >
-            <img src={faction?.iconUrl} alt="" className="w-full h-full object-contain" />
+            {identity.iconUrl ? (
+              <img src={identity.iconUrl} alt="" className="w-full h-full object-contain" />
+            ) : (
+              <span
+                className="block w-full h-full rounded-full"
+                style={{ background: accent }}
+                aria-hidden="true"
+              />
+            )}
           </div>
           <div className="min-w-0">
             <div className="game-turn-label">Сейчас ходит</div>
             <div className="game-turn-name truncate">{activePlayer.name}</div>
+            {identity.name ? (
+              <div className="game-turn-faction truncate">{identity.name}</div>
+            ) : null}
           </div>
         </div>
       </div>

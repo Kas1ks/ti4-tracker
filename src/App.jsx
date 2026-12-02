@@ -20,6 +20,8 @@ import { isVictoryReached, victoryWinners } from './game/victory';
 import { isStandalonePath, StandaloneRoutes } from './app/StandaloneRoutes';
 import { secretObjectiveById } from './data/secretObjectives';
 import { AppMainShell, BoardChunkFallback, openStatsTab } from './app/AppMainShell';
+import { createFallPartyState } from './twilightFall/draft';
+import { isTwilightFall, strategyCardsFor } from './twilightFall/strategyCards';
 
 const GameBoard = lazy(() => import('./components/GameBoard').then(m => ({ default: m.GameBoard })));
 const PlayerMobileConsole = lazy(() => import('./components/PlayerMobileConsole').then(m => ({ default: m.PlayerMobileConsole })));
@@ -35,6 +37,8 @@ const ScoredSecretsModal = lazy(() => import('./components/ScoredSecretsBoard').
 const PoliticsPeekModal = lazy(() => import('./components/PoliticsPeekModal').then(m => ({ default: m.PoliticsPeekModal })));
 const CombatModal = lazy(() => import('./components/CombatModal').then(m => ({ default: m.CombatModal })));
 const SpeakerSelectionModal = lazy(() => import('./components/SpeakerSelectionModal').then(m => ({ default: m.SpeakerSelectionModal })));
+const FallAppointModal = lazy(() => import('./components/FallAppointModal').then(m => ({ default: m.FallAppointModal })));
+const BlessingModal = lazy(() => import('./components/BlessingModal').then(m => ({ default: m.BlessingModal })));
 const StrategyResolutionModal = lazy(() => import('./components/StrategyResolutionModal').then(m => ({ default: m.StrategyResolutionModal })));
 const StartingTechDraftModal = lazy(() => import('./components/StartingTechDraftModal').then(m => ({ default: m.StartingTechDraftModal })));
 const StartingTechPlayerModal = lazy(() => import('./components/StartingTechPlayerModal').then(m => ({ default: m.StartingTechPlayerModal })));
@@ -46,6 +50,7 @@ const ProductionCalculatorModal = lazy(() => import('./components/ProductionCalc
 const ExpeditionModal = lazy(() => import('./components/ExpeditionModal').then(m => ({ default: m.ExpeditionModal })));
 const EventLogModal = lazy(() => import('./components/EventLogModal').then(m => ({ default: m.EventLogModal })));
 const MiltyDraftPage = lazy(() => import('./components/MiltyDraftPage').then(m => ({ default: m.MiltyDraftPage })));
+const TwilightFallDraftPage = lazy(() => import('./components/TwilightFallDraftPage').then(m => ({ default: m.TwilightFallDraftPage })));
 
 
 
@@ -91,10 +96,19 @@ function App() {
     uiConfirm,
     uiForm,
     onNeedSpeakerPick: () => ui.setShowSpeakerSelectionModal(true),
+    onNeedFallAppoint: () => {
+      ui.setShowFallAppointModal(true);
+      ui.focusBlockingModal('fallAppoint');
+    },
   });
 
   const { isGameActive, players } = game;
-  const { targetScore, roundNumber, usePok, useTe, speakerId, isPoliticsActive } = game.meta;
+  const fallModule = isTwilightFall(game);
+  const { targetScore, roundNumber, usePok, speakerId, tyrantId } = game.meta;
+  // Fall has no TE / Politics track — keep base TI4 flags intact in saved state,
+  // but never surface them in this module's UI or side flows.
+  const useTe = !fallModule && !!game.meta.useTe;
+  const isPoliticsActive = !fallModule && !!game.meta.isPoliticsActive;
   const { active: objectives, completions } = game.objectives;
   const {
     active: roundActive,
@@ -109,7 +123,8 @@ function App() {
     combat,
   } = game.round;
   const combatActive = !!combat?.active;
-  const isPoliticsPeekActor = strategyResolution?.phase === 'peek'
+  const isPoliticsPeekActor = !fallModule
+    && strategyResolution?.phase === 'peek'
     && (
       roomStatus === 'solo'
       || (perms?.seatPlayerId != null
@@ -117,7 +132,7 @@ function App() {
     );
   // Host never auto-opens peek; only after dock restore in this peek session.
   const [hostPoliticsPeekRestored, setHostPoliticsPeekRestored] = useState(false);
-  const hostPoliticsPeekOpen = perms?.role === ROLES.ADMIN && hostPoliticsPeekRestored;
+  const hostPoliticsPeekOpen = !fallModule && perms?.role === ROLES.ADMIN && hostPoliticsPeekRestored;
   const roundStartedAt = game.round?.roundStartedAt ?? null;
   const {
     queue: draftQueue, assignments: draftAssignments, currentQueueIndex,
@@ -125,9 +140,11 @@ function App() {
     strategyCardBonuses, pickStartedAt: draftPickStartedAt,
   } = game.draft;
   const {
-    showModal: showPoliticsModal, step: politicsStep, agendas, currentAgendaIndex,
-    influenceLocked, voteReversed, oneVoteLaw, activeLaws = [],
+    showModal: politicsModalRaw, step: politicsStep, agendas, currentAgendaIndex,
+    influenceLocked, voteReversed, oneVoteLaw, activeLaws: activeLawsRaw = [],
   } = game.politics;
+  const showPoliticsModal = !fallModule && !!politicsModalRaw;
+  const activeLaws = fallModule ? [] : activeLawsRaw;
   const [showActiveLaws, setShowActiveLaws] = useState(false);
   const [showScoredSecrets, setShowScoredSecrets] = useState(false);
   const {
@@ -142,6 +159,10 @@ function App() {
   const turnOrder = select.turnOrder(game);
   const activePlayer = select.activePlayer(game);
   const strategyCards = select.activePlayerStrategyCards(game);
+  const strategyCatalog = strategyCardsFor(game);
+  const blessing = game.blessing;
+  const showBlessingModal = !!blessing?.showModal;
+  const showBlessingReveal = !!blessing?.revealShow;
   const allStrategiesPlayed = select.isActiveStrategyPlayed(game);
   const activePlayers = select.activePlayers(game);
   const sortedPlayersForBoard = select.playersForBoard(game);
@@ -181,8 +202,12 @@ function App() {
   const canSetup = perms?.can('setup') !== false;
   const showHub = !isGameActive && !soloSetup && !hasRoomSession;
   const showMiltyPhase = !isGameActive && miltyDrafting;
-  const showAdminSetup = !isGameActive && !roomBooting && canSetup && (soloSetup || hasRoomSession) && !miltyDrafting;
-  const showGuestLobby = !isGameActive && !roomBooting && !canSetup && hasRoomSession && !miltyDrafting;
+  const fallPhase = game.fallDraft?.phase;
+  const fallDrafting = !isGameActive && !roomBooting && hasRoomSession
+    && !!fallPhase && fallPhase !== 'table';
+  const showFallPhase = fallDrafting;
+  const showAdminSetup = !isGameActive && !roomBooting && canSetup && (soloSetup || hasRoomSession) && !miltyDrafting && !fallDrafting;
+  const showGuestLobby = !isGameActive && !roomBooting && !canSetup && hasRoomSession && !miltyDrafting && !fallDrafting;
   const showRoomBoot = roomBooting;
   const showActiveGame = isGameActive && !roomBooting;
   const isPlayerClient = perms?.role === ROLES.PLAYER;
@@ -194,14 +219,14 @@ function App() {
   );
   const startingTechDraft = game.startingTechDraft;
   const startingTechNeeders = playersNeedingStartingTechDraft(players);
-  const showStartingTechBanner = !!(
+  const showStartingTechBanner = !fallModule && !!(
     isGameActive
     && !victoryLocked
     && startingTechDraft?.needed
     && !startingTechDraft?.active
     && (perms?.role === ROLES.ADMIN || roomStatus === 'solo')
   );
-  const showStartingTechHostModal = !!(
+  const showStartingTechHostModal = !fallModule && !!(
     startingTechDraft?.active
     && !victoryLocked
     && (perms?.role === ROLES.ADMIN || roomStatus === 'solo')
@@ -209,7 +234,7 @@ function App() {
   const {
     techResolutionActive,
     techResearchView,
-    showTechResearchModal,
+    showTechResearchModal: showTechResearchModalRaw,
   } = getTechSession({
     game,
     players,
@@ -218,7 +243,8 @@ function App() {
     isPlayerClient,
     techViewPlayerId: ui.techViewPlayerId,
   });
-  const showTechBrowseModal = !!ui.showTechModal && !techResearch?.active;
+  const showTechResearchModal = !fallModule && !!showTechResearchModalRaw;
+  const showTechBrowseModal = !fallModule && !!ui.showTechModal && !techResearch?.active;
   const showTechModal = showTechResearchModal || showTechBrowseModal;
   const expedition = game.expedition;
   const canClaimExpedition = !!(
@@ -251,7 +277,7 @@ function App() {
   const myStartingTechResponse = mySeatPlayer && startingTechDraft?.active
     ? startingTechDraft.responses?.[mySeatPlayer.id]
     : null;
-  const startingTechPlayerPending = !!(
+  const startingTechPlayerPending = !fallModule && !!(
     !victoryLocked
     && isPlayerClient
     && mySeatPlayer
@@ -519,6 +545,13 @@ function App() {
   }, [showImperialClaimModal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!(showBlessingModal || showBlessingReveal)) return;
+    if (perms?.role === ROLES.ADMIN || roomStatus === 'solo') {
+      ui.focusBlockingModal('blessing');
+    }
+  }, [showBlessingModal, showBlessingReveal]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     if (showTechResearchModal) {
       ui.focusBlockingModal('techResearch');
       ui.setShowTechModal(false);
@@ -620,6 +653,38 @@ function App() {
       const code = String(err.message || err);
       await uiAlert(
         hostSecretErrorMessage(code) || `Не удалось создать комнату: ${code}`,
+        { title: 'Ошибка', variant: 'danger' },
+      );
+    }
+  };
+
+  const handleCreateFallRoom = async (payload) => {
+    const count = typeof payload === 'number' ? payload : payload?.count;
+    const names = typeof payload === 'number' ? undefined : payload?.names;
+    setSoloSetup(false);
+    const createSecret = await unlockAsHost({ title: 'Падение сумерек', forcePrompt: true });
+    if (!createSecret) return;
+    try {
+      const created = await startHostRoom(createSecret, {
+        state: createFallPartyState(count, {
+          names,
+          sliceCount: payload?.sliceCount,
+          kingCount: payload?.kingCount,
+        }),
+      });
+      try {
+        await navigator.clipboard.writeText(created.roomId);
+      } catch {
+        /* clipboard may be blocked */
+      }
+      await uiAlert(`Драфт создан. Код: ${created.roomId}`, {
+        title: 'Падение сумерек',
+        variant: 'success',
+      });
+    } catch (err) {
+      const code = String(err.message || err);
+      await uiAlert(
+        hostSecretErrorMessage(code) || `Не удалось создать драфт: ${code}`,
         { title: 'Ошибка', variant: 'danger' },
       );
     }
@@ -765,16 +830,19 @@ function App() {
         ActiveLawsSheet,
         AppDialog,
         BLOCKING_MODAL_IDS,
+        BlessingModal,
         BoardChunkFallback,
         CombatModal,
         DraftModal,
         EndGameModal,
         EventLogModal,
         ExpeditionModal,
+        FallAppointModal,
         GameBoard,
         GameSummaryModal,
         ImperialClaimModal,
         MiltyDraftPage,
+        TwilightFallDraftPage,
         ObjectiveScoringModal,
         PlayerMobileConsole,
         PoliticsModal,
@@ -796,6 +864,7 @@ function App() {
         activePlayers,
         agendas,
         allStrategiesPlayed,
+        blessing,
         canClaimExpedition,
         canEndRound,
         canPickTeController,
@@ -824,6 +893,7 @@ function App() {
         getPlayerScore,
         handleClaimHost,
         handleCreateRoom,
+        handleCreateFallRoom,
         handleCreateWithMilty,
         handleImportGameToken,
         handleJoinRoom,
@@ -832,6 +902,7 @@ function App() {
         handlePlaySolo,
         hasRoomSession,
         hostPoliticsPeekOpen,
+        fallModule,
         imperialClaim,
         influenceLocked,
         isDraftLocked,
@@ -885,7 +956,10 @@ function App() {
         showActiveGame,
         showActiveLaws,
         showAdminSetup,
+        showBlessingModal,
+        showBlessingReveal,
         showDraftModal,
+        showFallPhase,
         showGuestLobby,
         showHub,
         showImperialClaimModal,
@@ -907,6 +981,8 @@ function App() {
         soloSetup,
         sortedPlayersForBoard,
         speakerId,
+        strategyCatalog,
+        tyrantId,
         spotlightObjectiveId,
         spotlightReady,
         startingTechDraft,

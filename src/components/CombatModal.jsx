@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ALL_FACTIONS } from '../data/gameData';
+import { playerIdentity } from '../twilightFall/playerIdentity';
 import brandMark from '../assets/brand-mark.png';
 import combatHostShellBg from '../assets/combat/host-shell-bg-right.jpg';
 import combatAssignBg from '../assets/combat/assign-bg.jpg';
@@ -199,10 +199,8 @@ export function CombatModal({
 
   if (!show || !attacker) return null;
 
-  const attackerFaction = ALL_FACTIONS.find((f) => f.id === attacker.factionId);
-  const defenderFaction = opponent
-    ? ALL_FACTIONS.find((f) => f.id === opponent.factionId)
-    : null;
+  const attackerFaction = playerIdentity(attacker);
+  const defenderFaction = opponent ? playerIdentity(opponent) : null;
 
   const bumpSyncedHits = (playerId, delta) => {
     if (readOnly || !isPvp || (phase !== 'input' && phase !== 'reveal')) return;
@@ -234,12 +232,8 @@ export function CombatModal({
   const resultLoser = isResult && !loserIsNeutral
     ? activePlayers.find((p) => String(p.id) === String(combat.loserId))
     : null;
-  const resultWinnerFaction = resultWinner
-    ? ALL_FACTIONS.find((f) => f.id === resultWinner.factionId)
-    : null;
-  const resultLoserFaction = resultLoser
-    ? ALL_FACTIONS.find((f) => f.id === resultLoser.factionId)
-    : null;
+  const resultWinnerFaction = resultWinner ? playerIdentity(resultWinner) : null;
+  const resultLoserFaction = resultLoser ? playerIdentity(resultLoser) : null;
   const resultWinnerName = winnerIsNeutral ? 'Нейтралы' : (resultWinner?.name || '—');
   const resultLoserName = loserIsNeutral ? 'Нейтралы' : (resultLoser?.name || '—');
 
@@ -499,7 +493,7 @@ export function CombatModal({
                 {activePlayers
                   .filter((opp) => opp.id !== attacker.id)
                   .map((opp) => {
-                    const faction = ALL_FACTIONS.find((f) => f.id === opp.factionId);
+                    const faction = playerIdentity(opp);
                     const isBlack = opp.color === '#000000'
                       || opp.color === '#090d16'
                       || opp.color === '#030712';

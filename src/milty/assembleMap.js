@@ -265,7 +265,9 @@ export function assembleDraftMap(draft, opts = {}) {
       cells[homePos].kind = 'home';
       cells[homePos].seatIndex = sourceSeat;
       cells[homePos].playerName = player?.name || null;
-      if (player?.faction != null) {
+      if (player?.homeTileId != null && player.homeTileId !== '') {
+        cells[homePos].tileId = player.homeTileId;
+      } else if (player?.faction != null) {
         const fac = (draft.factionPool || []).find((f) => f.id === player.faction);
         const hs = fac?.homesystem != null ? fac.homesystem : 0;
         cells[homePos].tileId = hs;

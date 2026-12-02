@@ -161,8 +161,12 @@ export function useCloudGame({ game, dispatch, getPlayerScore, uiAlert, uiConfir
     });
     if (pin === null) return;
     try {
-      const updated = await deleteCloudGame(gameId, pin);
-      if (updated) setGlobalHistory(normalizeHistory(updated));
+      await deleteCloudGame(gameId, pin);
+      setGlobalHistory((prev) => normalizeHistory(
+        (Array.isArray(prev) ? prev : []).filter(
+          (g) => String(g?.id) !== String(gameId) && g?.id !== Number(gameId),
+        ),
+      ));
       await uiAlert('Партия удалена.', { variant: 'success', title: 'Готово' });
     } catch (err) {
       await uiAlert(cloudErrorMessage(err, 'Ошибка при удалении'), { variant: 'danger', title: 'Ошибка' });

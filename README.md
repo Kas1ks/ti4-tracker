@@ -7,7 +7,9 @@ React/Vite TI4 Companion dashboard. Cloud stats/saves go through a Cloudflare Wo
 | Command | Purpose |
 |---------|---------|
 | `npm run dev` | Vite + local `/api` middleware |
-| `npm test` | Vitest unit tests |
+| `npm test` | Vitest unit tests (Node) |
+| `npm run test:workers` | Durable Object integration (`GameRoom` / StatsStore in workerd) |
+| `npm run test:all` | Unit + DO tests |
 | `npm run test:e2e` | Playwright smoke (memory rooms via Vite) |
 | `npm run typecheck` | TypeScript check (`game` / `sync` / rooms) |
 | `npm run lint` | ESLint |
@@ -75,11 +77,11 @@ Vite serves `/api/*` via a local middleware that keeps secrets on the Node side.
 | GET | `/api/push/vapid-public-key` | Public VAPID key for `PushManager.subscribe` |
 | POST | `/api/rooms/:id/push/subscribe` | Body `{ sessionToken, subscription }` — store Web Push sub for seat/host |
 | POST | `/api/rooms/:id/push/unsubscribe` | Body `{ sessionToken }` — drop sub |
-| GET | `/api/stats` | Game history |
-| POST | `/api/stats` | Append finished game; body `{ record, createSecret }` (alias: `POST /api/game`) |
+| GET | `/api/stats` | Paginated history (`?limit=&cursor=`) → `{ history, nextCursor, total }` |
+| POST | `/api/stats` | Append finished game; body `{ record, createSecret\|writeToken }` (alias: `POST /api/game`) |
 | POST | `/api/game` | Same as `/api/stats` → `{ ok: true }` |
-| POST | `/api/saves` | Save in-progress game; body `{ state, createSecret }` → `{ code }` |
-| GET | `/api/saves/:code` | Load save |
+| GET | `/api/saves/:code` | Point read of one cloud save (TTL; default 14d) |
+| POST | `/api/saves` | Create save → `{ code, expiresAt }` (auth: createSecret \| writeToken) |
 | DELETE | `/api/stats/:id` | Body `{ "pin" }` |
 | DELETE | `/api/stats` | Clear history; body `{ "pin" }` |
 

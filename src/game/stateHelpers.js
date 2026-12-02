@@ -43,3 +43,8 @@ export const withExpedition = (state, expedition) => ({
   ...state,
   expedition: { ...state.expedition, ...expedition },
 });
+
+export const withBlessing = (state, blessing) => ({
+  ...state,
+  blessing: { ...state.blessing, ...blessing },
+});

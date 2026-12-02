@@ -16,6 +16,7 @@ import {
   LOCAL_ONLY_ACTIONS,
 } from '../../worker/rooms/roomCore.js';
 import { ROLES } from './permissions.js';
+import { createFallPartyState } from '../twilightFall/draft.js';
 
 const player = (id, name) => ({
   id, name, factionId: 'sol', color: '#3b82f6', secrets: 0, extra: 0,
@@ -403,6 +404,60 @@ describe('roomCore', () => {
     const restored = undoPlay.room.state.players.find(p => p.id === 1);
     expect(restored.strategyPlayed).toBe(false);
     expect(restored.playedCardIds || []).not.toContain(1);
+  });
+
+  it('lets the host undo a twilight fall keep', () => {
+    const party = createFallPartyState(3, { seed: 4 });
+    let room = createRoomRecord(normalizeGameState(party));
+    const auth = { hostKey: room.hostKey };
+    const cardId = room.state.fallDraft.players['1'].hand[0];
+    const kept = applyRoomAction(room, { type: 'FALL_KEEP', playerId: '1', cardId }, auth);
+    expect(kept.ok).toBe(true);
+    expect(kept.canUndo).toBe(true);
+    expect(kept.room.state.fallDraft.picks['1']).toBe(cardId);
+    room = kept.room;
+
+    const undone = applyRoomAction(room, { type: 'UNDO_LAST' }, auth);
+    expect(undone.ok).toBe(true);
+    expect(undone.room.state.fallDraft.picks['1']).toBeUndefined();
+    expect(undone.room.state.fallDraft.players['1'].hand[0]).toBe(cardId);
+    expect(undone.canUndo).toBe(false);
+  });
+
+  it('keeps a player slot pin in the room state the host reads', () => {
+    let room = createRoomRecord(normalizeGameState(createFallPartyState(3, { seed: 4 })));
+    const host = { hostKey: room.hostKey };
+    let guard = 0;
+    while (room.state.fallDraft.phase === 'pass' && guard < 20) {
+      const id = room.state.fallDraft.playerOrder.find((seatId) => !room.state.fallDraft.picks[seatId]);
+      const cardId = room.state.fallDraft.players[id].hand[0];
+      room = applyRoomAction(room, { type: 'FALL_KEEP', playerId: id, cardId }, host).room;
+      guard += 1;
+    }
+    const joined = joinRoom(room, { role: ROLES.PLAYER, seatPlayerId: 1 });
+    expect(joined.ok).toBe(true);
+    room = joined.room;
+    const cardId = room.state.fallDraft.players['1'].kept[0];
+    const pinned = applyRoomAction(room, {
+      type: 'FALL_SET_SLOT',
+      playerId: 1,
+      key: 'homeId',
+      cardId,
+    }, { sessionToken: joined.sessionToken });
+    expect(pinned.ok).toBe(true);
+    expect(pinned.room.state.fallDraft.players['1'].pending.homeId).toBe(cardId);
+  });
+
+  it('lets the host skip the fall card draft and keeps that from players', () => {
+    let room = createRoomRecord(normalizeGameState(createFallPartyState(3, { seed: 8 })));
+    const host = { hostKey: room.hostKey };
+    const skipped = applyRoomAction(room, { type: 'FALL_SKIP_CARDS' }, host);
+    expect(skipped.ok).toBe(true);
+    expect(skipped.room.state.fallDraft.phase).toBe('slices');
+    const joined = joinRoom(skipped.room, { role: ROLES.PLAYER, seatPlayerId: 1 });
+    expect(joined.ok).toBe(true);
+    const denied = applyRoomAction(joined.room, { type: 'FALL_SKIP_CARDS' }, { sessionToken: joined.sessionToken });
+    expect(denied.ok).toBe(false);
   });
 
   it('forbids players from UNDO_LAST', () => {

@@ -1,7 +1,7 @@
 import { ALL_FACTIONS, BASE_OBJECTIVES } from '../data/gameData';
-
-const objectiveById = new Map(BASE_OBJECTIVES.map((o) => [o.id, o]));
 import { finalizeRoundTimes, playerScoreBreakdown } from '../game/selectors';
+import { kingById } from '../twilightFall/kings';
+import { isTwilightFall } from '../twilightFall/strategyCards';
 import {
   enrichPlayerAnalytics,
   extractEventDigest,
@@ -9,8 +9,23 @@ import {
   extractStrategyPlays,
 } from './gameRecordExtract';
 
+const objectiveById = new Map(BASE_OBJECTIVES.map((o) => [o.id, o]));
+
 /** Current on-disk / cloud schema for finished-game analytics snapshots. */
-export const GAME_RECORD_SCHEMA_VERSION = 4;
+export const GAME_RECORD_SCHEMA_VERSION = 5;
+
+/** Imperium (base TI4) vs Twilight's Fall — stats never mix. */
+export const GAME_MODULES = Object.freeze({
+  IMPERIUM: 'imperium',
+  TWILIGHT_FALL: 'twilight-fall',
+});
+
+export function normalizeGameModule(raw) {
+  if (raw === GAME_MODULES.TWILIGHT_FALL || raw === 'fall' || raw === 'twilight_fall') {
+    return GAME_MODULES.TWILIGHT_FALL;
+  }
+  return GAME_MODULES.IMPERIUM;
+}
 
 /** Stored when the game ends without anyone reaching targetScore. */
 export const NO_WINNER_LABEL = 'Без победителя';
@@ -223,6 +238,7 @@ export function normalizeGameRecord(raw) {
     id: raw.id ?? null,
     schemaVersion: GAME_RECORD_SCHEMA_VERSION,
     sourceSchemaVersion: asNumber(raw.schemaVersion, 1),
+    module: normalizeGameModule(raw.module),
     date: raw.date || '',
     savedAt: raw.savedAt || null,
     targetScore: asNumber(raw.targetScore, 10),
@@ -261,14 +277,23 @@ export function buildGameRecord(state, winnerPlayer, getPlayerScore) {
   const roundNumber = asNumber(meta.roundNumber, 0);
   const now = new Date();
 
+  const fall = isTwilightFall(state);
+  const seatLabel = (p) => {
+    if (!p) return '';
+    if (p.factionId) return factionName(p.factionId);
+    const king = kingById(p.fall?.kingId);
+    return king?.nameRu || king?.name || '';
+  };
+  const seatFactionId = (p) => p?.factionId || p?.fall?.kingId || null;
+
   const playerRows = players.map((p) => {
     const breakdown = playerScoreBreakdown(state, p.id);
     const score = typeof getPlayerScore === 'function' ? getPlayerScore(p.id) : breakdown.total;
     const row = {
       name: p.name,
       damageDealt: p.damageDealt || 0,
-      factionId: p.factionId || null,
-      faction: factionName(p.factionId),
+      factionId: seatFactionId(p),
+      faction: seatLabel(p),
       score,
       totalTime: p.totalTime || 0,
       avgTurnTime: roundNumber > 0 ? Math.round((p.totalTime || 0) / roundNumber) : 0,
@@ -288,6 +313,7 @@ export function buildGameRecord(state, winnerPlayer, getPlayerScore) {
   const record = {
     id: Date.now(),
     schemaVersion: GAME_RECORD_SCHEMA_VERSION,
+    module: fall ? GAME_MODULES.TWILIGHT_FALL : GAME_MODULES.IMPERIUM,
     date: now.toLocaleDateString('ru-RU'),
     savedAt: now.toISOString(),
     targetScore,
@@ -295,7 +321,7 @@ export function buildGameRecord(state, winnerPlayer, getPlayerScore) {
     playerCount: players.length,
     roundTimes: finalizeRoundTimes(state),
     winner: winnerPlayer ? winnerPlayer.name : NO_WINNER_LABEL,
-    winningFaction: winnerPlayer ? factionName(winnerPlayer.factionId) : '',
+    winningFaction: winnerPlayer ? seatLabel(winnerPlayer) : '',
     expansions: {
       pok: !!meta.usePok,
       te: !!meta.useTe,

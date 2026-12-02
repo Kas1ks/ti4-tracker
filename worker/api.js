@@ -6,10 +6,12 @@ import {
   appendGameRecord,
   clearCloudHistory,
   deleteCloudHistoryId,
-  getCloudBin,
+  getCloudSave,
   isCloudStatsConfigured,
+  listCloudHistory,
   putCloudSave,
 } from './stats/statsBin.js';
+import { clampStatsLimit, DEFAULT_STATS_LIMIT } from './stats/statsCore.js';
 import { handleAdminRoomsApi, handleRoomsApi } from './rooms/roomsApi.js';
 import { handleMiltyApi } from './milty/miltyApi.js';
 import { assertHostWriteAllowed, issueHostWriteToken } from './rooms/hostWriteToken.js';
@@ -216,8 +218,14 @@ export async function handleApi(request, env) {
 
   try {
     if (method === 'GET' && pathname === '/api/stats') {
-      const { history } = await getCloudBin(env);
-      return json({ history });
+      const limit = clampStatsLimit(url.searchParams.get('limit'), DEFAULT_STATS_LIMIT);
+      const cursor = url.searchParams.get('cursor') || null;
+      const page = await listCloudHistory(env, { limit, cursor });
+      return json({
+        history: page.history,
+        nextCursor: page.nextCursor,
+        total: page.total,
+      });
     }
 
     if (method === 'POST' && (pathname === '/api/stats' || pathname === '/api/game')) {
@@ -244,16 +252,20 @@ export async function handleApi(request, env) {
       }
       let code = typeof body?.code === 'string' ? body.code.trim() : '';
       if (!code) code = makeSaveCode();
-      await putCloudSave(env, code, snap);
-      return json({ code }, 201);
+      const saved = await putCloudSave(env, code, snap);
+      return json({
+        code: saved?.code || code,
+        expiresAt: saved?.expiresAt
+          ? new Date(saved.expiresAt).toISOString()
+          : null,
+      }, 201);
     }
 
     const saveMatch = pathname.match(/^\/api\/saves\/([^/]+)$/);
     if (method === 'GET' && saveMatch) {
       const code = decodeURIComponent(saveMatch[1]).trim();
       if (!code) return json({ error: 'missing-code' }, 400);
-      const { saves } = await getCloudBin(env);
-      const state = saves[code];
+      const state = await getCloudSave(env, code);
       if (!state) return json({ error: 'not-found' }, 404);
       return json({ state });
     }
@@ -266,7 +278,7 @@ export async function handleApi(request, env) {
         return json({ error: 'unauthorized' }, 401);
       }
       await clearCloudHistory(env);
-      return json({ ok: true, history: [] });
+      return json({ ok: true });
     }
 
     const gameMatch = pathname.match(/^\/api\/stats\/([^/]+)$/);
@@ -278,8 +290,8 @@ export async function handleApi(request, env) {
         return json({ error: 'unauthorized' }, 401);
       }
       const gameIdRaw = decodeURIComponent(gameMatch[1]);
-      const updated = await deleteCloudHistoryId(env, gameIdRaw);
-      return json({ ok: true, history: updated });
+      await deleteCloudHistoryId(env, gameIdRaw);
+      return json({ ok: true });
     }
 
     return json({ error: 'not-found', method, pathname }, 404);

@@ -1,4 +1,5 @@
-import { ALL_FACTIONS, STRATEGY_CARDS } from '../data/gameData';
+import { ALL_FACTIONS, STRATEGY_CARDS as BASE_STRATEGY_CARDS } from '../data/gameData';
+import { playerIdentity } from '../twilightFall/playerIdentity';
 import { useEffect, useRef, useState } from 'react';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
@@ -10,7 +11,14 @@ const HOST_CARD_CLICK_DELAY_MS = 260;
 const MOBILE_DOUBLE_TAP_MS = 320;
 
 function factionOf(player) {
-  return ALL_FACTIONS.find((f) => f.id === player?.factionId) || null;
+  const identity = playerIdentity(player);
+  if (identity.kind === 'none') return null;
+  return {
+    id: identity.id,
+    name: identity.name,
+    iconUrl: identity.iconUrl,
+    color: identity.color,
+  };
 }
 
 const CARD_GLOW = {
@@ -225,7 +233,9 @@ export function DraftModal({
   targetScore = 10,
   objectives = [],
   completions = {},
+  strategyCatalog = BASE_STRATEGY_CARDS,
 }) {
+  const STRATEGY_CARDS = strategyCatalog?.length ? strategyCatalog : BASE_STRATEGY_CARDS;
   const currentPickerId = draftQueue[currentQueueIndex];
   const lastCardId = draftPickOrder?.[draftPickOrder.length - 1];
   const lastOwner = lastCardId != null ? draftAssignments[lastCardId] : null;

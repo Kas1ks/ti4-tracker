@@ -8,3 +8,5 @@ ROOM_CREATE_SECRET=
 # HOST_TOKEN_SECRET=
 # Optional TTL seconds (default 43200 = 12h)
 # HOST_TOKEN_TTL_SEC=43200
+# Cloud save TTL ms (default 14d)
+# SAVE_TTL_MS=1209600000

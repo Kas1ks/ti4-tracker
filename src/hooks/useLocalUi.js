@@ -18,6 +18,8 @@ export const BLOCKING_MODAL_IDS = [
   'startingTechPlayer',
   'secretDraft',
   'secretDraftHost',
+  'fallAppoint',
+  'blessing',
 ];
 
 /** Ephemeral UI that never syncs to other devices. */
@@ -26,6 +28,7 @@ export function useLocalUi() {
   const [showGameSummaryModal, setShowGameSummaryModal] = useState(false);
   const [showCombatModal, setShowCombatModal] = useState(false);
   const [showSpeakerSelectionModal, setShowSpeakerSelectionModal] = useState(false);
+  const [showFallAppointModal, setShowFallAppointModal] = useState(false);
   const [showProductionCalculator, setShowProductionCalculator] = useState(false);
   const [showEventLog, setShowEventLog] = useState(false);
   const [showExpeditionModal, setShowExpeditionModal] = useState(false);
@@ -93,6 +96,7 @@ export function useLocalUi() {
     showGameSummaryModal, setShowGameSummaryModal,
     showCombatModal, setShowCombatModal,
     showSpeakerSelectionModal, setShowSpeakerSelectionModal,
+    showFallAppointModal, setShowFallAppointModal,
     showProductionCalculator, setShowProductionCalculator,
     showEventLog, setShowEventLog,
     showExpeditionModal, setShowExpeditionModal,

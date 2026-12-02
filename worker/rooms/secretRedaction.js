@@ -1,4 +1,5 @@
 import { ROLES } from '../../src/sync/permissions.js';
+import { redactFallDraft } from '../../src/twilightFall/redact.js';
 
 export const SEARCH_WARRANT_LAW_ID = 'search_warrant';
 
@@ -38,11 +39,32 @@ function pickMapEntry(map, playerId) {
  * @param {object|null|undefined} state
  * @param {{ role?: string, seatPlayerId?: string|number|null }|null} [session]
  */
+/** Hide blessing hand from everyone except the tyrant seat (incl. host). */
+function redactBlessingForSession(state, session = null) {
+  const blessing = state?.blessing;
+  if (!blessing || typeof blessing !== 'object' || !blessing.showModal) return state;
+  const hand = Array.isArray(blessing.hand) ? blessing.hand : [];
+  if (hand.length === 0) return state;
+  const myId = session?.seatPlayerId ?? null;
+  if (sameSeat(myId, state.meta?.tyrantId)) return state;
+  return {
+    ...state,
+    blessing: {
+      ...blessing,
+      hand: [],
+      handCount: hand.length,
+    },
+  };
+}
+
 export function redactStateForSession(state, session = null) {
   if (!state || typeof state !== 'object') return state;
 
   const role = session?.role || ROLES.VIEWER;
-  if (role === ROLES.ADMIN) return state;
+  if (role === ROLES.ADMIN) {
+    // Host still must not see the tyrant's blessing draw — only the result.
+    return redactBlessingForSession(state, session);
+  }
 
   const myId = session?.seatPlayerId ?? null;
   const canSeeOwn = role === ROLES.PLAYER && myId != null;
@@ -90,7 +112,7 @@ export function redactStateForSession(state, session = null) {
     }
   }
 
-  return {
+  return redactBlessingForSession({
     ...state,
     players,
     secretObjectives: {
@@ -100,7 +122,8 @@ export function redactStateForSession(state, session = null) {
       pendingReveals,
       overflows,
     },
-  };
+    fallDraft: redactFallDraft(state.fallDraft, { role, seatPlayerId: myId }),
+  }, session);
 }
 
 /** Resolve session record from room + token (or null → viewer). */

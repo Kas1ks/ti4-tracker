@@ -56,10 +56,25 @@ function requireWriteToken(createSecret) {
   return token;
 }
 
-export async function fetchCloudStats() {
+/**
+ * Fetch company stats history (paginated). Returns concatenated pages by default.
+ * @param {{ limit?: number, maxPages?: number }} [opts]
+ */
+export async function fetchCloudStats({ limit = 100, maxPages = 10 } = {}) {
   ensureCloud();
-  const data = await api('/api/stats');
-  return Array.isArray(data?.history) ? data.history : [];
+  const history = [];
+  let cursor = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const qs = new URLSearchParams();
+    qs.set('limit', String(limit));
+    if (cursor) qs.set('cursor', cursor);
+    const data = await api(`/api/stats?${qs}`);
+    const chunk = Array.isArray(data?.history) ? data.history : [];
+    history.push(...chunk);
+    if (!data?.nextCursor) break;
+    cursor = data.nextCursor;
+  }
+  return history;
 }
 
 export async function postGameRecord(record, { createSecret, writeToken } = {}) {
@@ -89,11 +104,11 @@ export async function fetchCloudSave(code) {
 
 export async function deleteCloudGame(gameId, pin) {
   ensureCloud();
-  const data = await api(`/api/stats/${encodeURIComponent(gameId)}`, {
+  await api(`/api/stats/${encodeURIComponent(gameId)}`, {
     method: 'DELETE',
     body: JSON.stringify({ pin }),
   });
-  return Array.isArray(data?.history) ? data.history : null;
+  return true;
 }
 
 export async function clearCloudStats(pin) {

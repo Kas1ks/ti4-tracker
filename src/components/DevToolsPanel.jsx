@@ -8,10 +8,13 @@ export function DevToolsPanel({
   canPassAll = false,
   canSkipStatus = false,
   canSkipSecretDraft = false,
+  canForceCensure = false,
   onSkipDraft,
   onPassAll,
   onSkipStatus,
   onSkipSecretDraft,
+  onForceCensure,
+  onForceForetell,
 }) {
   const [open, setOpen] = useState(true);
 
@@ -63,6 +66,24 @@ export function DevToolsPanel({
             title="Закрыть чеклист статуса и продолжить (как «Продолжить»)"
           >
             Пропуск фазы статуса
+          </button>
+          <button
+            type="button"
+            className="dev-tools-btn"
+            disabled={!canForceCensure}
+            onClick={onForceCensure}
+            title="Открыть благословение: в руке тирана есть «Порицание»"
+          >
+            Порицание тирану
+          </button>
+          <button
+            type="button"
+            className="dev-tools-btn"
+            disabled={!canForceCensure}
+            onClick={onForceForetell}
+            title="Открыть благословение: в руке тирана есть «Предсказать»"
+          >
+            Предсказать тирану
           </button>
         </div>
       )}

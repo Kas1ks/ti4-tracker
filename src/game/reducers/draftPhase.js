@@ -1,4 +1,4 @@
-import { STRATEGY_CARDS } from '../../data/gameData';
+import { strategyCardsFor } from '../../twilightFall/strategyCards';
 import { mapPlayers, patchPlayer, withDraft, withMeta } from '../stateHelpers';
 import {
   activePlayers,
@@ -176,11 +176,12 @@ function confirmDraft(state) {
     cardId: Number(cardId),
   })).filter((p) => Number.isFinite(p.playerId) && Number.isFinite(p.cardId));
 
+  const catalog = strategyCardsFor(state);
   const nextPlayers = mapPlayers(state, player => {
     const cardIds = (cardsByPlayer.get(player.id) || []).sort((a, b) => a - b);
     return {
       ...player,
-      cards: cardIds.map(id => STRATEGY_CARDS.find(card => card.id === id)).filter(Boolean),
+      cards: cardIds.map(id => catalog.find(card => card.id === id)).filter(Boolean),
       lastMinInitiative: cardIds.length ? cardIds[0] : player.lastMinInitiative ?? 99,
       playedCardIds: [],
       strategyPlayed: false,
@@ -189,7 +190,7 @@ function confirmDraft(state) {
 
   const takenIds = new Set(Object.keys(state.draft.assignments).map(Number));
   const strategyCardBonuses = { ...state.draft.strategyCardBonuses };
-  STRATEGY_CARDS.forEach(card => {
+  catalog.forEach(card => {
     strategyCardBonuses[card.id] = takenIds.has(card.id)
       ? 0
       : (strategyCardBonuses[card.id] || 0) + 1;

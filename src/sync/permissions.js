@@ -118,12 +118,15 @@ export function authorizeAction({ role, seatPlayerId, action, state }) {
       return { ok: true };
     }
 
-    case 'SET_SPEAKER': {
+    case 'SET_SPEAKER':
+    case 'SET_TYRANT': {
       // Agenda handoff: current speaker may assign the next speaker.
-      if (state.politics?.showModal && state.meta.speakerId === seatPlayerId) {
+      if (action.type === 'SET_SPEAKER'
+        && state.politics?.showModal
+        && state.meta.speakerId === seatPlayerId) {
         return { ok: true };
       }
-      // Politics strategy card: active seat may pick a new speaker before playing it.
+      // Politics / Tyrannius: active seat may appoint before playing card 3.
       const ap = activePlayer(state);
       if (ap?.id === seatPlayerId
         && !state.round?.strategyActionTaken
@@ -132,6 +135,46 @@ export function authorizeAction({ role, seatPlayerId, action, state }) {
         && !isStrategyCardPlayed(ap, 3)) {
         return { ok: true };
       }
+      return { ok: false, error: 'forbidden' };
+    }
+
+    case 'PICK_BLESSING': {
+      if (
+        state.meta?.module !== 'twilight-fall'
+        || !state.blessing?.showModal
+        || state.blessing?.awaitingTarget
+        || state.blessing?.awaitingPeek
+      ) {
+        return { ok: false, error: 'forbidden' };
+      }
+      if (String(state.meta?.tyrantId) !== String(seatPlayerId)) {
+        return { ok: false, error: 'not-tyrant' };
+      }
+      return { ok: true };
+    }
+
+    case 'FINISH_FORETELL': {
+      if (state.meta?.module !== 'twilight-fall' || !state.blessing?.awaitingPeek) {
+        return { ok: false, error: 'forbidden' };
+      }
+      if (String(state.meta?.tyrantId) !== String(seatPlayerId)) {
+        return { ok: false, error: 'not-tyrant' };
+      }
+      return { ok: true };
+    }
+
+    case 'SET_CENSURE_TARGET': {
+      if (state.meta?.module !== 'twilight-fall' || !state.blessing?.awaitingTarget) {
+        return { ok: false, error: 'forbidden' };
+      }
+      if (String(state.meta?.tyrantId) !== String(seatPlayerId)) {
+        return { ok: false, error: 'not-tyrant' };
+      }
+      return { ok: true };
+    }
+
+    case 'DISMISS_BLESSING_REVEAL': {
+      // Host (admin) handles this; players cannot advance the table.
       return { ok: false, error: 'forbidden' };
     }
 
@@ -605,6 +648,17 @@ export function authorizeAction({ role, seatPlayerId, action, state }) {
       const inFight = String(combat.attackerId) === String(seatPlayerId)
         || String(combat.defenderId) === String(seatPlayerId);
       if (!inFight) return { ok: false, error: 'not-in-combat' };
+      return { ok: true };
+    }
+
+    case 'FALL_KEEP':
+    case 'FALL_SET_SLOT':
+    case 'FALL_ASSIGN':
+    case 'FALL_PICK_SLICE':
+    case 'FALL_PICK_KING': {
+      if (String(action.playerId) !== String(seatPlayerId)) {
+        return { ok: false, error: 'not-your-seat' };
+      }
       return { ok: true };
     }
 

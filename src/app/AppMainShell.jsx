@@ -19,6 +19,7 @@ import { SyncStatusBanner } from '../components/SyncStatusBanner';
 import { PushNotificationsSheet } from '../components/PushNotificationsSheet';
 import { VictoryLockBanner } from '../components/VictoryLockBanner';
 import { canStartSecretDraft, nextSecretReceiveSeat } from '../game/secretDeck';
+import { upcomingPublicObjectives } from '../game/reducers/statusPhase';
 import { secretObjectiveById } from '../data/secretObjectives';
 
 export function BoardChunkFallback() {
@@ -38,16 +39,19 @@ export function AppMainShell(p) {
     ActiveLawsSheet,
     AppDialog,
     BLOCKING_MODAL_IDS,
+    BlessingModal,
     BoardChunkFallback,
     CombatModal,
     DraftModal,
     EndGameModal,
     EventLogModal,
     ExpeditionModal,
+    FallAppointModal,
     GameBoard,
     GameSummaryModal,
     ImperialClaimModal,
     MiltyDraftPage,
+    TwilightFallDraftPage,
     ObjectiveScoringModal,
     PlayerMobileConsole,
     PoliticsModal,
@@ -69,6 +73,7 @@ export function AppMainShell(p) {
     activePlayers,
     agendas,
     allStrategiesPlayed,
+    blessing,
     canClaimExpedition,
     canEndRound,
     canPickTeController,
@@ -93,10 +98,12 @@ export function AppMainShell(p) {
     draftQueue,
     draftStep,
     expedition,
+    fallModule = false,
     game,
     getPlayerScore,
     handleClaimHost,
     handleCreateRoom,
+    handleCreateFallRoom,
     handleCreateWithMilty,
     handleImportGameToken,
     handleJoinRoom,
@@ -158,7 +165,10 @@ export function AppMainShell(p) {
     showActiveGame,
     showActiveLaws,
     showAdminSetup,
+    showBlessingModal,
+    showBlessingReveal,
     showDraftModal,
+    showFallPhase,
     showGuestLobby,
     showHub,
     showImperialClaimModal,
@@ -180,6 +190,8 @@ export function AppMainShell(p) {
     soloSetup,
     sortedPlayersForBoard,
     speakerId,
+    strategyCatalog,
+    tyrantId,
     spotlightObjectiveId,
     spotlightReady,
     startingTechDraft,
@@ -209,7 +221,7 @@ export function AppMainShell(p) {
     winners
   } = p;
 
-  const fullBleedShell = showHub || showAdminSetup || showGuestLobby || showMiltyPhase || showRoomBoot || showActiveGame;
+  const fullBleedShell = showHub || showAdminSetup || showGuestLobby || showMiltyPhase || showFallPhase || showRoomBoot || showActiveGame;
 
   return (
     <div
@@ -257,23 +269,29 @@ export function AppMainShell(p) {
           }
           canSkipStatus={!!showStatusPhaseModal || !!objectiveScoring?.active}
           canSkipSecretDraft={!!game.secretObjectives?.draftPending}
+          canForceCensure={
+            fallModule
+            && players.some((player) => Number(player.id) === Number(tyrantId) && !player.eliminated)
+          }
           onSkipDraft={() => dispatch({ type: 'DEV_SKIP_STRATEGY_DRAFT' })}
           onPassAll={() => dispatch({ type: 'DEV_PASS_ALL' })}
           onSkipStatus={() => dispatch({ type: 'DEV_SKIP_STATUS_PHASE' })}
           onSkipSecretDraft={() => dispatch({ type: 'DEV_SKIP_SECRET_DRAFT' })}
+          onForceCensure={() => dispatch({ type: 'DEV_FORCE_CENSURE' })}
+          onForceForetell={() => dispatch({ type: 'DEV_FORCE_FORETELL' })}
         />
       )}
 
       {/* Keep header (wifi + room/host codes) for live setup and active game.
           Previously hidden for all showAdminSetup — host lost the wifi control. */}
-      {!showHub && !showRoomBoot && !showMiltyPhase && !showGuestLobby
+      {!showHub && !showRoomBoot && !showMiltyPhase && !showFallPhase && !showGuestLobby
         && !(showAdminSetup && !room?.roomId) && (
         <GameHeader
           isGameActive={isGameActive}
           roundNumber={roundNumber}
           roundTime={roundTime}
           isPoliticsActive={isPoliticsActive}
-          onTogglePolitics={() => dispatch({ type: 'TOGGLE_POLITICS_ACTIVE' })}
+          onTogglePolitics={fallModule ? undefined : () => dispatch({ type: 'TOGGLE_POLITICS_ACTIVE' })}
           roundActive={roundActive}
           isDraftLocked={isDraftLocked}
           canStartRound={canStartRound && !victoryLocked}
@@ -293,11 +311,11 @@ export function AppMainShell(p) {
           onOpenEndGame={() => ui.setShowEndGameModal(true)}
           onOpenStats={openStatsTab}
           onOpenEventLog={() => ui.setShowEventLog(true)}
-          onOpenActiveLaws={() => setShowActiveLaws(true)}
-          activeLawsCount={(activeLaws || []).length}
-          onOpenExpedition={useTe ? openExpeditionPanel : undefined}
+          onOpenActiveLaws={fallModule ? undefined : () => setShowActiveLaws(true)}
+          activeLawsCount={fallModule ? 0 : (activeLaws || []).length}
+          onOpenExpedition={!fallModule && useTe ? openExpeditionPanel : undefined}
           onOpenScoredSecrets={isGameActive ? () => setShowScoredSecrets(true) : undefined}
-          onOpenTech={isViewerClient ? undefined : () => {
+          onOpenTech={fallModule || isViewerClient ? undefined : () => {
             ui.setTechViewPlayerId(perms?.seatPlayerId ?? activePlayer?.id ?? players[0]?.id ?? null);
             ui.setShowTechModal(true);
           }}
@@ -320,7 +338,7 @@ export function AppMainShell(p) {
       )}
 
       <main
-        className={`${showHub || showAdminSetup || showGuestLobby || showMiltyPhase || showRoomBoot ? 'flex-grow p-0' : `py-6 flex-grow space-y-6${showActiveGame ? ' px-3 md:px-8 max-w-[1800px] mx-auto w-full box-border' : ''}`} ${
+        className={`${showHub || showAdminSetup || showGuestLobby || showMiltyPhase || showFallPhase || showRoomBoot ? 'flex-grow p-0' : `py-6 flex-grow space-y-6${showActiveGame ? ' px-3 md:px-8 max-w-[1800px] mx-auto w-full box-border' : ''}`} ${
           mobileShell
             ? 'md:px-0 max-md:py-0 max-md:space-y-0 max-md:flex-1 max-md:min-h-0 max-md:overflow-hidden max-md:flex max-md:flex-col'
             : ''
@@ -355,6 +373,7 @@ export function AppMainShell(p) {
             onOpenStats={openStatsTab}
             onOpenGuide={() => navigate('/guide')}
             onOpenMilty={handleOpenMilty}
+            onCreateFall={handleCreateFallRoom}
           />
         )}
 
@@ -392,6 +411,27 @@ export function AppMainShell(p) {
                   : null,
                 onLeave: handleLeaveRoom,
               }}
+            />
+          </Suspense>
+        )}
+
+        {showFallPhase && (
+          <Suspense
+            fallback={(
+              <div className="min-h-screen flex items-center justify-center text-slate-400">
+                <i className="fa-solid fa-spinner fa-spin text-2xl" aria-hidden="true" />
+              </div>
+            )}
+          >
+            <TwilightFallDraftPage
+              draft={game.fallDraft}
+              role={perms?.role}
+              seatPlayerId={room?.seatPlayerId}
+              roomId={room?.roomId}
+              claimedSeats={room?.claimedSeats || []}
+              canUndo={canUndo}
+              dispatch={dispatch}
+              onLeave={handleLeaveRoom}
             />
           </Suspense>
         )}
@@ -509,6 +549,8 @@ export function AppMainShell(p) {
                   getPlayerScore={getPlayerScore}
                   targetScore={targetScore}
                   speakerId={speakerId}
+                  tyrantId={tyrantId}
+                  censurePlayerId={blessing?.censurePlayerId ?? null}
                   activeLaws={activeLaws || []}
                   objectives={objectives}
                   completions={completions}
@@ -586,6 +628,7 @@ export function AppMainShell(p) {
                   onOpenProduction={() => ui.setShowProductionCalculator(true)}
                   usePok={usePok}
                   useTe={useTe}
+                  showTech={!fallModule}
                   mecatolControllerId={game.vpTrack?.mecatolControllerId ?? null}
                   secretExchangeUsed={!!secretExchangeUsed}
                   onExchangeSecret={(playerId, cardId) => dispatch({
@@ -625,6 +668,8 @@ export function AppMainShell(p) {
                   getPlayerScore={getPlayerScore}
                   targetScore={targetScore}
                   speakerId={speakerId}
+                  tyrantId={tyrantId}
+                  censurePlayerId={blessing?.censurePlayerId ?? null}
                   activeLaws={activeLaws || []}
                   objectives={objectives}
                   completions={completions}
@@ -634,6 +679,7 @@ export function AppMainShell(p) {
                   resolvingCardId={strategyResolution?.cardId ?? null}
                   usePok={usePok}
                   useTe={useTe}
+                  showTech={!fallModule}
                   phaseHub={buildPhaseHub({
                     showDraftModal,
                     showPoliticsModal,
@@ -680,7 +726,9 @@ export function AppMainShell(p) {
                 addCustomObjective={dialogs.addCustomObjective}
                 targetScore={targetScore}
                 speakerId={speakerId}
-                activeLaws={activeLaws || []}
+                tyrantId={fallModule ? tyrantId : null}
+                censurePlayerId={fallModule ? blessing?.censurePlayerId : null}
+                activeLaws={fallModule ? [] : (activeLaws || [])}
                 handleAddSecret={dialogs.handleAddSecret}
                 eliminatePlayer={dialogs.eliminatePlayer}
                 setSpeaker={
@@ -688,7 +736,7 @@ export function AppMainShell(p) {
                     ? (playerId) => dispatch({ type: 'SET_SPEAKER', playerId })
                     : undefined
                 }
-                onOpenPlayerTech={(playerId) => {
+                onOpenPlayerTech={fallModule ? undefined : (playerId) => {
                   ui.setTechViewPlayerId(playerId);
                   ui.setShowTechModal(true);
                 }}
@@ -857,6 +905,7 @@ export function AppMainShell(p) {
             draftAssignments={draftAssignments}
             draftPickOrder={draftPickOrder}
             strategyCardBonuses={strategyCardBonuses}
+            strategyCatalog={strategyCatalog}
             handleSelectCard={(cardId) => dispatch({ type: 'PICK_CARD', cardId })}
             handleUndoLastPick={() => dispatch({ type: 'UNDO_PICK' })}
             handleReassignCard={(cardId, playerId) => dispatch({ type: 'REASSIGN_CARD', cardId, playerId })}
@@ -1045,6 +1094,66 @@ export function AppMainShell(p) {
           />
         </LazyWhen>
 
+        <LazyWhen active={ui.showFallAppointModal}>
+          <FallAppointModal
+            show={ui.showFallAppointModal}
+            minimized={!!ui.minimizedModals.fallAppoint}
+            activePlayer={activePlayer}
+            activePlayers={activePlayers}
+            speakerId={speakerId}
+            tyrantId={tyrantId}
+            onMinimize={() => ui.toggleMinimize('fallAppoint')}
+            onConfirm={({ speakerId: nextSpeaker, tyrantId: nextTyrant }) => {
+              dispatch({ type: 'SET_SPEAKER', playerId: nextSpeaker });
+              dispatch({ type: 'SET_TYRANT', playerId: nextTyrant });
+              dispatch({ type: 'PLAY_STRATEGY', cardId: 3 });
+              ui.setShowFallAppointModal(false);
+              ui.ensureExpanded('fallAppoint');
+            }}
+            readOnly={
+              !(perms.can('playTurn') && perms.seatPlayerId != null && activePlayer?.id === perms.seatPlayerId)
+              && perms?.role !== ROLES.ADMIN
+            }
+          />
+        </LazyWhen>
+
+        <LazyWhen active={showBlessingModal || showBlessingReveal}>
+          <BlessingModal
+            show={showBlessingModal}
+            reveal={showBlessingReveal}
+            minimized={
+              (perms?.role === ROLES.ADMIN || roomStatus === 'solo')
+              && !!ui.minimizedModals.blessing
+            }
+            tyrant={players.find((player) => Number(player.id) === Number(tyrantId)) || null}
+            hand={blessing?.hand || []}
+            handCount={blessing?.handCount ?? (blessing?.hand?.length || 0)}
+            chosenId={blessing?.chosenId ?? null}
+            awaitingTarget={!!blessing?.awaitingTarget}
+            awaitingPeek={!!blessing?.awaitingPeek}
+            objectives={upcomingPublicObjectives(game)}
+            players={players}
+            censureTarget={players.find((player) => Number(player.id) === Number(blessing?.censurePlayerId)) || null}
+            canPick={
+              String(perms?.seatPlayerId) === String(tyrantId)
+              || (roomStatus === 'solo' && perms?.role === ROLES.ADMIN)
+            }
+            canDismissReveal={
+              showBlessingReveal
+              && (perms?.role === ROLES.ADMIN || roomStatus === 'solo')
+            }
+            canMinimize={perms?.role === ROLES.ADMIN || roomStatus === 'solo'}
+            onMinimize={() => ui.toggleMinimize('blessing')}
+            onPick={(cardId) => dispatch({ type: 'PICK_BLESSING', cardId })}
+            onAssignTarget={(playerId) => dispatch({ type: 'SET_CENSURE_TARGET', playerId })}
+            onFinishPeek={() => dispatch({ type: 'FINISH_FORETELL' })}
+            onDismissReveal={() => {
+              dispatch({ type: 'DISMISS_BLESSING_REVEAL' });
+              ui.ensureExpanded('blessing');
+            }}
+          />
+        </LazyWhen>
+
         <LazyWhen active={!!strategyResolution?.active && strategyResolution.phase === 'peek' && !victoryLocked}>
           <PoliticsPeekModal
             show={
@@ -1185,6 +1294,7 @@ export function AppMainShell(p) {
             myStatus={strategyResolution?.responses?.[perms.seatPlayerId]}
             startedAt={strategyResolution?.startedAt}
             canPlay={select.canMarkStrategyPlayed(game, perms.seatPlayerId)}
+            strategyCatalog={strategyCatalog}
             onResolve={(choice) => resolveStrategy(perms.seatPlayerId, choice)}
           />
         )}
@@ -1311,6 +1421,11 @@ export function AppMainShell(p) {
           secretDraftPending
           && (perms?.role === ROLES.ADMIN || roomStatus === 'solo')
           && !showSecretDraftPlayerModal
+        }
+        fallAppointActive={ui.showFallAppointModal}
+        blessingActive={
+          (showBlessingModal || showBlessingReveal)
+          && (perms?.role === ROLES.ADMIN || roomStatus === 'solo')
         }
         onRestore={(id) => {
           if (id === 'politicsPeek') setHostPoliticsPeekRestored(true);

@@ -4,6 +4,7 @@ import {
 } from '../gameState';
 import {
   patchPlayer,
+  withBlessing,
   withMeta,
   withObjectives,
   withPolitics,
@@ -14,6 +15,8 @@ import { startNewRound } from './roundLifecycle';
 import { buildShuffledAgendaDeck, drawIntoAgenda, emptyAgenda } from '../agendaDeck';
 import { scoreSecret, unscoreSecret } from './secretObjectives';
 import { secretCapOf } from '../secretDeck';
+import { dealBlessingHand, recycleBlessingDiscard } from '../../twilightFall/blessings';
+import { isTwilightFall } from '../../twilightFall/strategyCards';
 
 export const STAGE_PUBLIC_MAX = 5;
 
@@ -35,6 +38,19 @@ function nextRevealStage(state) {
   if (stage1 < STAGE_PUBLIC_MAX) return 1;
   if (stage2 < STAGE_PUBLIC_MAX) return 2;
   return null;
+}
+
+/** Unrevealed public objectives in the order status will open them. */
+export function upcomingPublicObjectives(state) {
+  const active = state?.objectives?.active || [];
+  const taken = new Set(active.map((objective) => objective?.id));
+  const undrawn = (deck) => (Array.isArray(deck) ? deck : []).filter((objective) => objective && !taken.has(objective.id));
+  const stage1Need = Math.max(0, STAGE_PUBLIC_MAX - officialStageObjectives(active, 1).length);
+  const stage2Need = Math.max(0, STAGE_PUBLIC_MAX - officialStageObjectives(active, 2).length);
+  return [
+    ...undrawn(state?.objectives?.stage1Deck).slice(0, stage1Need),
+    ...undrawn(state?.objectives?.stage2Deck).slice(0, stage2Need),
+  ];
 }
 
 /** Draw the next undrawn card from the stage deck onto the board. */
@@ -89,6 +105,26 @@ function confirmStatusPhase(state) {
     checks: { ...EMPTY_STATUS_CHECKS },
     scoring: { active: false, responses: {}, orderIds: [], currentIdx: 0 },
   });
+
+  if (isTwilightFall(next)) {
+    const recycled = recycleBlessingDiscard(next.blessing);
+    const cleared = {
+      ...recycled,
+      showModal: false,
+      revealShow: false,
+      awaitingTarget: false,
+      hand: [],
+      chosenId: null,
+    };
+    const tyrantId = Number(next.meta?.tyrantId);
+    const tyrantOk = Number.isFinite(tyrantId)
+      && next.players.some((player) => Number(player.id) === tyrantId && !player.eliminated);
+    if (!tyrantOk) return startNewRound(withBlessing(next, cleared));
+    return withBlessing(
+      withMeta(next, { isAgendaPhasePending: true }),
+      dealBlessingHand(cleared),
+    );
+  }
 
   if (!next.meta.isPoliticsActive) return startNewRound(next);
 

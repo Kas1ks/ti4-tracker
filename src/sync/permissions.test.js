@@ -305,6 +305,45 @@ describe('authorizeAction', () => {
     }).ok).toBe(true);
   });
 
+  it('allows SET_TYRANT for the active seat holding unplayed Tyrannus', () => {
+    let state = normalizeGameState({
+      isGameActive: true,
+      module: 'twilight-fall',
+      players: [
+        { ...player(1, 'A'), cards: [{ id: 1, name: 'Lux' }] },
+        { ...player(2, 'B'), cards: [{ id: 3, name: 'Tyrannus' }] },
+        { ...player(3, 'C'), cards: [{ id: 5, name: 'Amicus' }] },
+      ],
+      speakerId: 1,
+    });
+    state = {
+      ...state,
+      meta: { ...state.meta, module: 'twilight-fall', speakerId: 1, tyrantId: null },
+      round: {
+        ...state.round,
+        active: true,
+        turnOrderIds: [1, 2, 3],
+        activeTurnIdx: 1,
+        passed: {},
+        strategyActionTaken: false,
+      },
+    };
+
+    expect(authorizeAction({
+      role: ROLES.PLAYER,
+      seatPlayerId: 2,
+      action: { type: 'SET_TYRANT', playerId: 3 },
+      state,
+    }).ok).toBe(true);
+
+    expect(authorizeAction({
+      role: ROLES.PLAYER,
+      seatPlayerId: 1,
+      action: { type: 'SET_TYRANT', playerId: 3 },
+      state,
+    }).error).toBe('forbidden');
+  });
+
   it('allows expedition claim on own turn when TE is on', () => {
     let state = normalizeGameState({
       isGameActive: true,
