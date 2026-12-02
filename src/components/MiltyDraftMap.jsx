@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { assembleDraftMap, calculateOffsets, BOARD_SIZE } from '../milty/assembleMap.js';
+import { assembleDraftMap, calculateOffsets, BOARD_SIZE, ttsMapExport } from '../milty/assembleMap.js';
 import { tileImageUrl } from '../milty/tiles.js';
 
 /** Intrinsic tile size — desktop scales up to fill width; mobile scales down to fit. */
@@ -17,6 +17,14 @@ export function MiltyDraftMap({ draft }) {
     () => (draft ? assembleDraftMap(draft, { seatOffset }) : null),
     [draft, seatOffset],
   );
+  const ttsExport = useMemo(
+    () => (draft ? ttsMapExport(assembleDraftMap(draft).cells) : null),
+    [draft],
+  );
+  const [copiedKey, setCopiedKey] = useState(null);
+  const copyTimer = useRef(0);
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   const offsets = useMemo(() => calculateOffsets(TILE_W, TILE_H), []);
   const [zoomId, setZoomId] = useState(null);
   const viewportRef = useRef(null);
@@ -111,6 +119,38 @@ export function MiltyDraftMap({ draft }) {
   const scaledW = width * scale;
   const scaledH = height * scale;
   const canRotate = seatCount > 1;
+
+  const copyExport = async (key, text) => {
+    if (!text) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.left = '-9999px';
+        document.body.appendChild(area);
+        area.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(area);
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) return;
+    setCopiedKey(key);
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopiedKey(null), 1600);
+  };
 
   const rotateCw = () => {
     if (!canRotate) return;
@@ -227,6 +267,42 @@ export function MiltyDraftMap({ draft }) {
           </div>
         </div>
       </div>
+
+      {ttsExport ? (
+        <section className="milty-tts" aria-label="Импорт карты в TTS">
+          <div className="milty-tts__block">
+            <div className="milty-tts__head">
+              <h3 className="milty-tts__label">Тайлы</h3>
+              <button
+                type="button"
+                className="milty-tts__copy"
+                onClick={() => copyExport('tiles', ttsExport.tiles)}
+              >
+                {copiedKey === 'tiles' ? 'Скопировано' : 'Копировать'}
+              </button>
+            </div>
+            <p className="milty-tts__value">{ttsExport.tiles || '—'}</p>
+          </div>
+          <div className="milty-tts__block">
+            <div className="milty-tts__head">
+              <h3 className="milty-tts__label">Строка карты TTS</h3>
+              <button
+                type="button"
+                className="milty-tts__copy"
+                onClick={() => copyExport('tts', ttsExport.tts)}
+              >
+                {copiedKey === 'tts' ? 'Скопировано' : 'Копировать'}
+              </button>
+            </div>
+            <p className="milty-tts__value milty-tts__value--string">{ttsExport.tts}</p>
+          </div>
+          <p className="milty-tts__note">
+            Вставьте строку в Tabletop Simulator: Build from map string.
+            0 — пустая клетка, гиперлиния — код и поворот (например 83A0).
+            Speaker сверху; поворот карты на экране строку не меняет.
+          </p>
+        </section>
+      ) : null}
     </div>
   );
 }

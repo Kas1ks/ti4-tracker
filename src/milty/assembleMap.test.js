@@ -5,6 +5,7 @@ import {
   layoutForPlayers,
   positionOf,
   sliceSlotsForHome,
+  ttsMapExport,
 } from './assembleMap.js';
 import { createDraftDocument } from './draftEngine.js';
 
@@ -94,5 +95,61 @@ describe('assembleMap', () => {
     expect(cw.cells[homes[1]].playerName).toBe('A');
     expect(cw.cells[homes[0]].seatIndex).toBe(5);
     expect(draft.players[draft.playerOrder[0]].position).toBe(0);
+  });
+
+  it('builds a milty-style TTS string: rings 1–3 from north, mecatol only in the tile list', () => {
+    const cells = Array.from({ length: 37 }, () => ({
+      tileId: null,
+      rotation: 0,
+      kind: 'empty',
+    }));
+    cells[0] = { tileId: 18, rotation: 0, kind: 'mecatol' };
+    cells[1] = { tileId: '80', rotation: 0, kind: 'slice' };
+    cells[2] = { tileId: '7', rotation: 0, kind: 'slice' };
+    cells[3] = { tileId: '7', rotation: 0, kind: 'slice' };
+    cells[4] = { tileId: '86A', rotation: 3, kind: 'hyperlane' };
+    cells[5] = { tileId: '83A', rotation: 0, kind: 'hyperlane' };
+    cells[19] = { tileId: 0, rotation: 0, kind: 'home' };
+
+    const exp = ttsMapExport(cells);
+    const tokens = exp.tts.split(' ');
+    expect(tokens).toHaveLength(36);
+    expect(tokens[0]).toBe('80');
+    expect(tokens[1]).toBe('7');
+    expect(tokens[2]).toBe('7');
+    expect(tokens[3]).toBe('86A3');
+    expect(tokens[4]).toBe('83A0');
+    expect(tokens[18]).toBe('0');
+    expect(tokens.filter((token) => token === '0').length).toBe(31);
+    expect(exp.tiles).toBe('7, 18, 80, 83A, 86A');
+    expect(tokens.includes('18')).toBe(false);
+  });
+
+  it('puts a drafted slice on the speaker spiral and keeps hyperlane rotations', () => {
+    const draft = createDraftDocument({
+      playerNames: ['A', 'B', 'C', 'D', 'E'],
+      numberOfSlices: 5,
+      numberOfFactions: 6,
+      seed: 4,
+      minLegendaries: 0,
+      minTwoWormholes: false,
+      presetDraftOrder: true,
+    });
+    const speakerId = draft.playerOrder[0];
+    draft.players[speakerId].position = 0;
+    draft.players[speakerId].slice = 0;
+    const map = assembleDraftMap(draft);
+    const exp = ttsMapExport(map.cells);
+    const tokens = exp.tts.split(' ');
+    const gate = positionOf(1, 0);
+    expect(tokens[gate - 1]).toBe(String(draft.slicePool[0].tileIds[4]));
+    expect(tokens[positionOf(3, 0) - 1]).toBe('0');
+    for (const [index, tileId, rotation] of layoutForPlayers(5).hyperlanes) {
+      expect(tokens[index - 1]).toBe(`${tileId}${rotation || 0}`);
+    }
+    expect(exp.tiles.split(', ')).toContain('18');
+    expect(exp.tiles.split(', ')).toContain('86A');
+    const rotated = ttsMapExport(assembleDraftMap(draft, { seatOffset: 1 }).cells);
+    expect(rotated.tts).not.toBe(exp.tts);
   });
 });

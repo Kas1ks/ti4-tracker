@@ -297,3 +297,60 @@ export function assembleDraftMap(draft, opts = {}) {
     seatOffset,
   };
 }
+
+function isBlankTile(id) {
+  return id == null || id === '' || id === 0 || id === '0' || id === 'EMPTY';
+}
+
+/** Numeric order used by milty.shenanigans: hyperlane ids sort by the digits before the side letter. */
+function tileListKey(id) {
+  const text = String(id);
+  const numeric = Number(text);
+  if (!Number.isNaN(numeric)) return numeric;
+  return Number(text.slice(0, -1)) || 0;
+}
+
+/**
+ * TTS import text for the assembled board.
+ * Same spiral as milty.shenanigans: rings 1–3, clockwise from the north hex,
+ * Mecatol omitted (it is always tile 18 and is only listed under tiles).
+ * A hyperlane is `${tileId}${rotation}` (for example `83A0`). Empty hexes are `0`.
+ * @param {Array<{ tileId?: string|number|null, rotation?: number, kind?: string }>} cells
+ * @returns {{ tiles: string, tts: string }}
+ */
+export function ttsMapExport(cells) {
+  const list = [];
+  const seen = new Set();
+  const remember = (id) => {
+    if (isBlankTile(id)) return;
+    const key = String(id);
+    if (seen.has(key)) return;
+    seen.add(key);
+    list.push(key);
+  };
+
+  remember(cells?.[0]?.tileId);
+
+  const tokens = [];
+  const limit = Math.min(cells?.length || 0, BOARD_SIZE);
+  for (let index = 1; index < limit; index += 1) {
+    const cell = cells[index];
+    const id = cell?.tileId;
+    if (isBlankTile(id)) {
+      tokens.push('0');
+      continue;
+    }
+    if (cell.kind === 'hyperlane') {
+      tokens.push(`${id}${Number(cell.rotation) || 0}`);
+    } else {
+      tokens.push(String(id));
+    }
+    remember(id);
+  }
+
+  list.sort((a, b) => tileListKey(a) - tileListKey(b));
+  return {
+    tiles: list.join(', '),
+    tts: tokens.join(' '),
+  };
+}
