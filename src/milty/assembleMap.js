@@ -89,11 +89,45 @@ function stepTowardOrigin(q, r) {
   return best;
 }
 
+function cubeDist(a, b) {
+  const dq = a[0] - b[0];
+  const dr = a[1] - b[1];
+  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+}
+
+/**
+ * Ring-2 hex shared with the next clockwise home.
+ * On a 6p map that is one step off the slice center. On a 5p map the gap is
+ * two seats wide, and the shared hex sits one step further — in the hole a
+ * 60° step would leave empty (and would otherwise land on a hyperlane).
+ */
+function equidistantPosition(homePos, nextHomePos) {
+  const home = axialOf(homePos);
+  const next = axialOf(nextHomePos);
+  if (!home || !next) return null;
+  let best = null;
+  let bestSum = Infinity;
+  for (let index = 0; index < axialByPosition.length; index += 1) {
+    const ax = axialByPosition[index];
+    if (cubeDist(ax, [0, 0]) !== 2) continue;
+    const dHome = cubeDist(ax, home);
+    const dNext = cubeDist(ax, next);
+    if (dHome !== dNext) continue;
+    const sum = dHome + dNext;
+    if (sum < bestSum) {
+      bestSum = sum;
+      best = index;
+    }
+  }
+  return best;
+}
+
 /**
  * Board slots for one milty slice around a home system.
  * Slice tile order: 0 home-left, 1 center, 2 home-right, 3 equidistant, 4 mecatol-gate.
+ * Pass the next clockwise home so the equidistant hex stays correct across a 5p gap.
  */
-export function sliceSlotsForHome(homePos) {
+export function sliceSlotsForHome(homePos, nextHomePos = null) {
   const home = axialOf(homePos);
   if (!home) return null;
   const inward = stepTowardOrigin(home[0], home[1]);
@@ -104,13 +138,16 @@ export function sliceSlotsForHome(homePos) {
   const equid = add(center, cw);
   const homeLeft = add(home, cw);
   const homeRight = add(home, ccw);
+  const equidIndex = nextHomePos == null
+    ? positionOf(...equid)
+    : equidistantPosition(homePos, nextHomePos);
   return {
     home: homePos,
     slots: [
       positionOf(...homeLeft),
       positionOf(...center),
       positionOf(...homeRight),
-      positionOf(...equid),
+      equidIndex,
       positionOf(...gate),
     ],
   };
@@ -253,12 +290,14 @@ export function assembleDraftMap(draft, opts = {}) {
     byPosition[p.position] = p;
   }
 
-  layout.homeWorlds.forEach((homePos, seatIndex) => {
+  const homes = layout.homeWorlds;
+  homes.forEach((homePos, seatIndex) => {
     if (seatIndex >= n) return;
     // Rotate players around fixed home slots (view-only).
     const sourceSeat = (seatIndex - seatOffset + n) % n;
     const player = byPosition[sourceSeat];
-    const slots = sliceSlotsForHome(homePos);
+    const nextHome = homes[(seatIndex + 1) % homes.length];
+    const slots = sliceSlotsForHome(homePos, nextHome);
     if (!slots) return;
 
     if (cells[homePos] && cells[homePos].kind !== 'hyperlane') {

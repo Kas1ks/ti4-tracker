@@ -15,6 +15,15 @@ describe('assembleMap', () => {
     expect(positionOf(3, 0)).toBe(19);
   });
 
+  it('puts the 5p gap equidistant on the empty hex, not on a hyperlane', () => {
+    const homes = layoutForPlayers(5).homeWorlds;
+    const gapHome = homes[2];
+    const nextHome = homes[3];
+    const slots = sliceSlotsForHome(gapHome, nextHome);
+    expect(slots.slots[3]).toBe(positionOf(-2, 0));
+    expect(layoutForPlayers(5).hyperlanes.some(([index]) => index === slots.slots[3])).toBe(false);
+  });
+
   it('places 6p slice slots for speaker (north)', () => {
     const slots = sliceSlotsForHome(19);
     expect(slots.slots).toEqual([
