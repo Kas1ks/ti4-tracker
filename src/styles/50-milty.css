@@ -435,6 +435,13 @@ html.ti4-standalone .hub-shell--home .hub-home-bottom {
   padding-top: 0.5rem;
   border-top: 1px solid rgba(16, 185, 129, 0.28);
 }
+.milty-draft-conn-hint {
+  margin: 0.45rem 0 0;
+  font-family: 'Montserrat', sans-serif;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: rgba(148, 163, 184, 0.95);
+}
 .milty-draft-conn-label {
   font-family: 'Montserrat', sans-serif;
   font-size: 0.62rem;

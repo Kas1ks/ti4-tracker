@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchMiltyHistory } from '../sync/miltyApi.js';
 import { HubCosmosBackdrop } from './HubCosmosBackdrop';
 
@@ -19,6 +19,10 @@ function formatWhen(ts) {
 
 export function MiltyHistoryPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const backToDraftId = location.state?.backToDraftId
+    ? String(location.state.backToDraftId).toUpperCase()
+    : null;
   const [entries, setEntries] = useState([]);
   const [status, setStatus] = useState('loading');
 
@@ -44,14 +48,22 @@ export function MiltyHistoryPage() {
     navigate(`/milty/${encodeURIComponent(entry.id)}`);
   };
 
+  const goBack = () => {
+    if (backToDraftId) {
+      navigate(`/milty/${encodeURIComponent(backToDraftId)}`);
+      return;
+    }
+    navigate('/milty');
+  };
+
   return (
     <div className="hub-shell hub-shell--column">
       <HubCosmosBackdrop />
       <div className="hub-main hub-main--focus">
         <div className="hub-stage hub-stage--lg">
-          <button type="button" className="hub-back" onClick={() => navigate('/milty')}>
+          <button type="button" className="hub-back" onClick={goBack}>
             <i className="fa-solid fa-arrow-left" aria-hidden="true" />
-            Назад
+            {backToDraftId ? 'К драфту' : 'Назад'}
           </button>
 
           <header className="hub-stage-head">

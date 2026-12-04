@@ -243,11 +243,13 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
 
   useEffect(() => {
     if (inRoom || !id) return;
-    if (search.get('admin')) {
-      saveSession(id, { adminSecret: search.get('admin') });
-      setAuth((a) => ({ ...a, adminSecret: search.get('admin') }));
-    }
-  }, [id, search, inRoom]);
+    const adminFromUrl = search.get('admin');
+    if (!adminFromUrl) return;
+    // Keep host powers in session, then strip ?admin= so the address bar is shareable.
+    saveSession(id, { adminSecret: adminFromUrl });
+    setAuth((a) => ({ ...a, adminSecret: adminFromUrl }));
+    navigate(`/milty/${encodeURIComponent(id)}`, { replace: true });
+  }, [id, search, inRoom, navigate]);
 
   const refreshDraft = useCallback(async () => {
     if (!id) return null;
@@ -352,15 +354,6 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [connOpen]);
-
-  const shareUrl = useMemo(() => {
-    if (typeof window === 'undefined') return '';
-    if (inRoom && roomBinding?.roomId) {
-      return String(roomBinding.roomId);
-    }
-    if (!id) return '';
-    return `${window.location.origin}/milty/${id}`;
-  }, [id, inRoom, roomBinding?.roomId]);
 
   const currentName = draft?.players?.[draft.currentPlayerId]?.name;
   const pickTotal = draft?.playerOrder?.length ? draft.playerOrder.length * 3 : 0;
@@ -622,7 +615,11 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
         <HubCosmosBackdrop />
         <div className="milty-draft__stage milty-draft__stage--center">
           <p className="milty-draft-error">{error}</p>
-          <button type="button" className="milty-draft-tool" onClick={() => navigate('/milty/history')}>
+          <button
+            type="button"
+            className="milty-draft-tool"
+            onClick={() => navigate('/milty/history', id ? { state: { backToDraftId: id } } : undefined)}
+          >
             История драфтов
           </button>
           <button type="button" className="milty-draft-tool" onClick={() => navigate('/milty')}>
@@ -709,10 +706,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
     }
   };
 
-  const copyRoomCode = () => {
-    const text = inRoom ? draftCode : (shareUrl || draftCode);
-    return copyText(text, setCodeCopied);
-  };
+  const copyRoomCode = () => copyText(draftCode, setCodeCopied);
 
   const hostKey = inRoom ? (roomBinding?.hostKey || null) : null;
   const seatSecret = inRoom ? (roomBinding?.seatSecret || null) : null;
@@ -763,7 +757,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
               <button
                 type="button"
                 className="milty-draft-tool"
-                onClick={() => navigate('/milty/history')}
+                onClick={() => navigate('/milty/history', { state: { backToDraftId: id } })}
               >
                 <i className="fa-solid fa-clock-rotate-left" aria-hidden="true" />
                 История
@@ -776,12 +770,10 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                   type="button"
                   className={`milty-draft-tool milty-draft-tool--share${codeCopied ? ' is-copied' : ''}`}
                   onClick={copyRoomCode}
-                  title={inRoom ? `Скопировать код ${draftCode}` : 'Скопировать ссылку'}
+                  title={`Скопировать код ${draftCode}`}
                 >
-                  <i className={`fa-solid ${codeCopied ? 'fa-check' : 'fa-link'}`} aria-hidden="true" />
-                  {codeCopied
-                    ? 'Скопировано'
-                    : (inRoom ? 'Код' : 'Ссылка')}
+                  <i className={`fa-solid ${codeCopied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
+                  {codeCopied ? 'Скопировано' : 'Код'}
                 </button>
                 {seatSecret && (
                   <button
@@ -817,7 +809,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                   aria-label={
                     seatSecret
                       ? 'Подключение: код комнаты и код места'
-                      : (inRoom ? 'Подключение: код комнаты' : 'Ссылка на драфт')
+                      : (inRoom ? 'Подключение: код комнаты' : 'Код драфта для игроков')
                   }
                   title="Подключение"
                   onClick={() => setConnOpen((v) => !v)}
@@ -828,22 +820,27 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                   <div role="status" className="milty-draft-conn-pop">
                     <div className="milty-draft-conn-block">
                       <div className="milty-draft-conn-label">
-                        {inRoom ? 'Код комнаты' : 'Ссылка'}
+                        {inRoom ? 'Код комнаты' : 'Код драфта'}
                       </div>
                       <div className="milty-draft-conn-row">
-                        <span className="milty-draft-conn-code" title={inRoom ? draftCode : shareUrl}>
-                          {inRoom ? draftCode : (shareUrl || draftCode)}
+                        <span className="milty-draft-conn-code" title={draftCode}>
+                          {draftCode}
                         </span>
                         <button
                           type="button"
                           className="milty-draft-conn-copy"
                           onClick={copyRoomCode}
-                          aria-label={inRoom ? 'Скопировать код комнаты' : 'Скопировать ссылку'}
+                          aria-label={inRoom ? 'Скопировать код комнаты' : 'Скопировать код драфта'}
                           title={codeCopied ? 'Скопировано' : 'Скопировать'}
                         >
                           <i className={`fa-solid ${codeCopied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
                         </button>
                       </div>
+                      {!inRoom ? (
+                        <p className="milty-draft-conn-hint">
+                          Игроки: главная → «Войти по коду» → этот код. Без прав хоста.
+                        </p>
+                      ) : null}
                     </div>
                     {seatSecret && (
                       <div className="milty-draft-conn-block">

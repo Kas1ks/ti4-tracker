@@ -225,7 +225,8 @@ export function MiltyCreatePage({
       } catch {
         /* ignore */
       }
-      navigate(`/milty/${result.id}?admin=${encodeURIComponent(result.adminSecret)}`);
+      // Admin secret stays in sessionStorage — never put it in the shareable URL.
+      navigate(`/milty/${result.id}`);
     } catch (err) {
       const code = String(err?.message || err);
       setError(createSecretErrorMessage(code) || code);
