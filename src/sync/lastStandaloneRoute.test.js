@@ -39,26 +39,39 @@ describe('lastStandaloneRoute', () => {
 });
 
 describe('restoreLastStandaloneRouteOnBoot', () => {
-  function installWindow({ pathname = '/', replaceState = vi.fn() } = {}) {
+  function installWindow({
+    pathname = '/',
+    replaceState = vi.fn(),
+    standalone = true,
+  } = {}) {
     const replace = replaceState;
     globalThis.window = {
       location: { pathname },
       history: { state: null, replaceState: replace },
+      navigator: { standalone },
+      matchMedia: () => ({ matches: standalone, addEventListener: () => {} }),
     };
     return replace;
   }
 
-  it('rewrites / to last milty when no party session', () => {
+  it('rewrites / to last milty in PWA when no party session', () => {
     saveLastStandaloneRoute('/milty/zz99aa');
-    const replaceState = installWindow({ pathname: '/' });
+    const replaceState = installWindow({ pathname: '/', standalone: true });
     expect(restoreLastStandaloneRouteOnBoot()).toBe(true);
     expect(replaceState).toHaveBeenCalledWith(null, '', '/milty/zz99aa');
+  });
+
+  it('does not rewrite in a normal browser tab', () => {
+    saveLastStandaloneRoute('/milty/zz99aa');
+    const replaceState = installWindow({ pathname: '/', standalone: false });
+    expect(restoreLastStandaloneRouteOnBoot()).toBe(false);
+    expect(replaceState).not.toHaveBeenCalled();
   });
 
   it('does not steal reopen from a party room session', () => {
     saveLastStandaloneRoute('/milty/zz99aa');
     localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify({ roomId: 'ROOM01' }));
-    const replaceState = installWindow({ pathname: '/' });
+    const replaceState = installWindow({ pathname: '/', standalone: true });
     expect(restoreLastStandaloneRouteOnBoot()).toBe(false);
     expect(replaceState).not.toHaveBeenCalled();
   });

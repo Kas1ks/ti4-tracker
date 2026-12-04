@@ -28,6 +28,8 @@ export function useAppDialog() {
       message,
       variant: options.variant || 'info',
       confirmLabel: options.confirmLabel || 'OK',
+      copyValue: options.copyValue || null,
+      copyLabel: options.copyLabel || null,
     });
   }, [openDialog]);
 

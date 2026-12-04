@@ -252,7 +252,11 @@ export function MiltyCreatePage({
       }
       // Admin secret stays in localStorage on this device — never put it in the shareable URL.
       // replace: swipe-back must not dump the host onto /milty create over the draft.
-      navigate(`/milty/${result.id}`, { replace: true });
+      // Draft page shows the host session code once (admin = player code for host).
+      navigate(`/milty/${result.id}`, {
+        replace: true,
+        state: { showHostSessionCode: true },
+      });
     } catch (err) {
       const code = String(err?.message || err);
       setError(createSecretErrorMessage(code) || code);

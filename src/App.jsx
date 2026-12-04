@@ -22,6 +22,7 @@ import { secretObjectiveById } from './data/secretObjectives';
 import { AppMainShell, BoardChunkFallback, openStatsTab } from './app/AppMainShell';
 import { createFallPartyState } from './twilightFall/draft';
 import { isTwilightFall, strategyCardsFor } from './twilightFall/strategyCards';
+import { isStandaloneDisplay } from './pwaDisplayMode';
 import {
   clearLastStandaloneRoute,
   loadLastStandaloneRoute,
@@ -86,15 +87,13 @@ function App() {
     miltyLiveDraft,
   } = useSyncedGame();
 
-  // Solo milty only (/milty/:id + ti4_milty_*) — not party rooms.
-  // PWA start_url is "/"; boot also rewrites via restoreLastStandaloneRouteOnBoot.
-  // Swipe-back often lands on "/" or "/milty" create — bounce back to the draft
-  // until the user explicitly hits Назад (clears ti4_last_standalone_route).
+  // Solo milty reopen is PWA-only (start_url "/"). Normal browser tabs never bounce.
   useEffect(() => {
     if (roomStatus === 'live' && room?.roomId) {
       clearLastStandaloneRoute();
       return;
     }
+    if (!isStandaloneDisplay()) return;
     const last = loadLastStandaloneRoute();
     if (!last || last === location.pathname) return;
     const path = location.pathname;

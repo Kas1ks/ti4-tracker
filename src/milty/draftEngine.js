@@ -184,6 +184,7 @@ export function claimPlayer(draft, { playerId, name, adminSecret, force = false 
     return { ok: false, error: 'already-claimed' };
   }
   player.claimed = true;
+  // Player code is always separate from admin code.
   player.secret = randomSecret(10);
   if (name && String(name).trim()) {
     player.name = String(name).trim().slice(0, 40);

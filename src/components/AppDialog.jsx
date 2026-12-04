@@ -36,11 +36,13 @@ export function AppDialog({ dialog, onClose }) {
   const panelRef = useRef(null);
   const previouslyFocused = useRef(null);
   const [values, setValues] = useState({});
+  const [copied, setCopied] = useState(false);
   useBodyScrollLock(!!dialog);
 
   useEffect(() => {
     if (!dialog) return undefined;
     setValues(buildInitialValues(dialog));
+    setCopied(false);
     previouslyFocused.current = document.activeElement;
 
     const frame = requestAnimationFrame(() => {
@@ -91,6 +93,37 @@ export function AppDialog({ dialog, onClose }) {
   if (!dialog) return null;
 
   const variant = VARIANT_META[dialog.variant] || VARIANT_META.info;
+  const messageLines = Array.isArray(dialog.message)
+    ? dialog.message.map((line) => String(line || '').trim()).filter(Boolean)
+    : String(dialog.message || '')
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+  const copyDialogValue = async () => {
+    const text = String(dialog.copyValue || '');
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    }
+  };
 
   const submit = () => {
     if (dialog.type === 'alert') {
@@ -139,13 +172,38 @@ export function AppDialog({ dialog, onClose }) {
             <h3 id={titleId} className="app-dialog-title">
               {dialog.title}
             </h3>
-            {dialog.message ? (
-              <p id={descId} className="app-dialog-message">
-                {dialog.message}
-              </p>
+            {messageLines.length > 0 ? (
+              <div id={descId} className="app-dialog-message">
+                {messageLines.map((line) => (
+                  <p key={line} className="app-dialog-message__p">{line}</p>
+                ))}
+              </div>
             ) : null}
           </div>
         </div>
+
+        {dialog.copyValue ? (
+          <div className="app-dialog-code-block">
+            {dialog.copyLabel ? (
+              <div className="app-dialog-code-label">{dialog.copyLabel}</div>
+            ) : null}
+            <div className="app-dialog-code-row">
+              <code className="app-dialog-code" title={String(dialog.copyValue)}>
+                {String(dialog.copyValue)}
+              </code>
+              <button
+                type="button"
+                className={`app-dialog-code-copy${copied ? ' is-copied' : ''}`}
+                onClick={copyDialogValue}
+                aria-label={copied ? 'Скопировано' : 'Скопировать код'}
+                title={copied ? 'Скопировано' : 'Скопировать'}
+              >
+                <i className={`fa-solid ${copied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
+                <span>{copied ? 'Скопировано' : 'Копировать'}</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {dialog.type === 'prompt' ? (
           <label className="app-dialog-field">

@@ -6,7 +6,7 @@ import { ALL_FACTIONS } from '../data/gameData';
 import { ROLES } from '../sync/permissions';
 import { listRecentRooms } from '../sync/recentRooms';
 import { fetchActiveRooms, fetchRoomSnapshot } from '../sync/roomApi';
-import { claimMiltySeat, fetchMiltyDraft } from '../sync/miltyApi';
+import { fetchMiltyDraft } from '../sync/miltyApi';
 import { loadSeatSecret } from '../sync/seatSecrets';
 import { formatTime } from '../utils/game';
 import { HubHudBottom, HubHudTop } from './HubChromeFrame';
@@ -31,48 +31,14 @@ function normalizeJoinCode(raw) {
   return value.split(/[?#]/)[0].replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 }
 
-function miltySessionKey(id) {
-  return `ti4_milty_${String(id).toUpperCase()}`;
-}
-
-function saveMiltyJoinSession(id, patch) {
-  try {
-    const key = miltySessionKey(id);
-    let prev = {};
-    try {
-      prev = JSON.parse(localStorage.getItem(key) || sessionStorage.getItem(key) || 'null') || {};
-    } catch {
-      prev = {};
-    }
-    localStorage.setItem(key, JSON.stringify({ ...prev, ...patch }));
-    try {
-      sessionStorage.removeItem(key);
-    } catch {
-      /* ignore */
-    }
-  } catch {
-    /* private mode */
-  }
-}
-
 function miltyPreviewFromDraft(milty) {
   const draft = milty?.draft;
   if (!draft?.id) return null;
-  const seats = (draft.playerOrder || []).map((pid, idx) => {
-    const player = draft.players?.[pid];
-    return {
-      id: String(pid),
-      name: player?.name || `Игрок ${idx + 1}`,
-      claimed: !!player?.claimed,
-      faction: player?.faction || null,
-    };
-  });
   return {
     id: String(draft.id).toUpperCase(),
     gameName: draft.settings?.gameName || '',
     done: !!draft.done,
     archived: !!milty.archived,
-    seats,
   };
 }
 
@@ -218,14 +184,20 @@ export function RoomHub({
       } catch (roomErr) {
         if (cancelled) return;
         // Same code alphabet as rooms — if no room, try standalone milty draft.
+        // Seat pick happens inside the draft screen, not on the hub.
         try {
           const milty = await fetchMiltyDraft(code);
           if (cancelled) return;
           const nextMilty = miltyPreviewFromDraft(milty);
           if (nextMilty) {
             setPreview(null);
-            setMiltyPreview(nextMilty);
             setPreviewError(null);
+            if (!nextMilty.archived) {
+              setMiltyPreview(null);
+              navigate(`/milty/${encodeURIComponent(nextMilty.id)}`, { replace: true });
+              return;
+            }
+            setMiltyPreview(nextMilty);
             return;
           }
         } catch {
@@ -241,7 +213,7 @@ export function RoomHub({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [effectiveRoomId, fromActiveParty]);
+  }, [effectiveRoomId, fromActiveParty, navigate]);
 
   useEffect(() => {
     if (view !== 'hub') return undefined;
@@ -291,37 +263,6 @@ export function RoomHub({
     const id = miltyPreview?.id || typedCode;
     if (!id) return;
     navigate(`/milty/${encodeURIComponent(id)}`, { replace: true });
-  };
-
-  const joinMiltySeat = async (seatPlayerId) => {
-    const draftId = miltyPreview?.id;
-    if (!draftId || seatPlayerId == null || connecting) return;
-    setJoining(true);
-    setPreviewError(null);
-    try {
-      const res = await claimMiltySeat(draftId, { playerId: seatPlayerId });
-      saveMiltyJoinSession(draftId, {
-        playerId: res.playerId,
-        secret: res.secret,
-      });
-      navigate(`/milty/${encodeURIComponent(draftId)}`, { replace: true });
-    } catch (err) {
-      const code = String(err?.message || err);
-      if (code === 'already-claimed') {
-        setPreviewError('Место уже занято. Выберите свободное.');
-      } else {
-        setPreviewError(code);
-      }
-      try {
-        const milty = await fetchMiltyDraft(draftId);
-        const next = miltyPreviewFromDraft(milty);
-        if (next) setMiltyPreview(next);
-      } catch {
-        /* keep current preview */
-      }
-    } finally {
-      setJoining(false);
-    }
   };
 
   const goHub = () => {
@@ -629,7 +570,7 @@ export function RoomHub({
               <p className="hub-stage-lead">
                 {fromActiveParty
                   ? 'Введите код комнаты, чтобы занять место. Гость может войти без кода.'
-                  : 'Код комнаты или код Milty-драфта. В драфте сразу выберите своё место.'}
+                  : 'Код комнаты или код Milty-драфта. В milty место выбираете уже на экране драфта.'}
               </p>
             </header>
 
@@ -693,44 +634,9 @@ export function RoomHub({
                       <span className="hub-extra-card-text">
                         {miltyPreview.gameName || miltyPreview.id}
                         {miltyPreview.done ? ' · завершён' : ' · идёт'}
-                        {miltyPreview.archived || miltyPreview.done
-                          ? ' · можно открыть просмотр'
-                          : ' · выберите своё место'}
+                        {' · место выбираете в драфте'}
                       </span>
                     </div>
-
-                    {!miltyPreview.archived && !miltyPreview.done && miltyPreview.seats?.length > 0 ? (
-                      <section className="hub-seats" aria-label="Места в драфте">
-                        <h2 className="hub-seats-label">Выберите место</h2>
-                        <div className="hub-seats-grid">
-                          {miltyPreview.seats.map((seat, idx) => (
-                            <button
-                              key={seat.id}
-                              type="button"
-                              disabled={connecting || seat.claimed}
-                              onClick={() => joinMiltySeat(seat.id)}
-                              className={`hub-seat${seat.claimed ? ' is-taken' : ''}`}
-                            >
-                              <span className="hub-seat-icon">
-                                <i className="fa-solid fa-user" aria-hidden="true" />
-                              </span>
-                              <span className="hub-seat-meta">
-                                <span className="hub-seat-num">Место #{idx + 1}</span>
-                                <span className="hub-seat-name">{seat.name}</span>
-                                <span className="hub-seat-faction">
-                                  {seat.claimed ? 'Уже занято' : 'Свободно · занять'}
-                                </span>
-                              </span>
-                              {seat.claimed ? (
-                                <span className="hub-seat-badge">Занято</span>
-                              ) : (
-                                <i className="fa-solid fa-chevron-right hub-seat-chevron" aria-hidden="true" />
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </section>
-                    ) : null}
 
                     <button
                       type="button"
@@ -738,9 +644,7 @@ export function RoomHub({
                       disabled={connecting}
                       onClick={openMiltyFromCode}
                     >
-                      {miltyPreview.archived || miltyPreview.done
-                        ? 'Открыть драфт'
-                        : 'Войти зрителем'}
+                      Открыть драфт
                     </button>
                   </>
                 )}

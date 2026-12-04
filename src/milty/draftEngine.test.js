@@ -154,4 +154,23 @@ describe('draftEngine', () => {
     expect(draft.players[pid].claimed).toBe(false);
     expect(draft.players[pid].secret).toBeNull();
   });
+
+  it('keeps player code distinct from admin code when host claims', () => {
+    const draft = createDraftDocument({
+      playerNames: ['Ann', 'Bob'],
+      numberOfSlices: 2,
+      numberOfFactions: 4,
+      seed: 4,
+      presetDraftOrder: true,
+    });
+    const pid = draft.playerOrder[0];
+    const claimed = claimPlayer(draft, {
+      playerId: pid,
+      adminSecret: draft.adminSecret,
+    });
+    expect(claimed.ok).toBe(true);
+    expect(claimed.secret).toBeTruthy();
+    expect(claimed.secret).not.toBe(draft.adminSecret);
+    expect(draft.players[pid].secret).toBe(claimed.secret);
+  });
 });

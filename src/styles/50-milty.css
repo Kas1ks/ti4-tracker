@@ -1562,6 +1562,39 @@ html.ti4-standalone .hub-shell--home .hub-home-bottom {
 .milty-draft-hint--center {
   text-align: center;
 }
+
+.milty-session-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 1rem;
+}
+
+.milty-session-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.55rem;
+}
+
+.milty-session-input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(8, 14, 26, 0.85);
+  color: #f8fafc;
+  font-family: ui-monospace, 'Cascadia Code', 'Segoe UI Mono', monospace;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.65rem 0.8rem;
+}
+
+.milty-session-input:focus {
+  outline: none;
+  border-color: rgba(240, 215, 140, 0.55);
+}
 .milty-draft-error {
   margin: 0;
   font-family: 'Montserrat', sans-serif;

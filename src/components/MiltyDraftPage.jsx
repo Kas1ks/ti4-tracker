@@ -200,7 +200,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
   const inRoom = !!roomBinding?.roomId;
   const [search] = useSearchParams();
   const navigate = useNavigate();
-  const { dialog, close, uiConfirm } = useAppDialog();
+  const { dialog, close, uiAlert, uiConfirm, uiPrompt } = useAppDialog();
   useAllowPageZoom(true);
   const [draft, setDraft] = useState(null);
   const [archived, setArchived] = useState(false);
@@ -212,6 +212,9 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
   const [codeCopied, setCodeCopied] = useState(false);
   const [hostKeyCopied, setHostKeyCopied] = useState(false);
   const [seatSecretCopied, setSeatSecretCopied] = useState(false);
+  const [playerCodeCopied, setPlayerCodeCopied] = useState(false);
+  const [sessionCode, setSessionCode] = useState('');
+  const [sessionNote, setSessionNote] = useState(null);
   const [connOpen, setConnOpen] = useState(false);
   const connRef = useRef(null);
   const [regenSel, setRegenSel] = useState({ slices: false, factions: false, order: false });
@@ -245,6 +248,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
 
   // Solo milty is not ti4_room_session — remember /milty/:id so PWA kill
   // (start_url "/") can reopen the draft instead of the hub.
+  const allowHistoryLeaveRef = useRef(false);
   useEffect(() => {
     if (inRoom || !id) return undefined;
     const path = `/milty/${encodeURIComponent(id)}`;
@@ -262,6 +266,34 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [inRoom, id]);
+
+  // Browser/PWA swipe-back must not dump the player onto hub/create mid-draft.
+  // Intentional leave (Назад / создать новый) sets allowHistoryLeaveRef first.
+  useEffect(() => {
+    if (inRoom || !id) return undefined;
+    const path = `/milty/${encodeURIComponent(id)}`;
+    allowHistoryLeaveRef.current = false;
+    const seal = () => {
+      try {
+        window.history.pushState({ ti4MiltySeal: id }, '', path);
+      } catch {
+        /* ignore */
+      }
+    };
+    seal();
+    const onPopState = () => {
+      if (allowHistoryLeaveRef.current) return;
+      seal();
+      const here = String(window.location.pathname || '').replace(/\/$/, '');
+      if (here !== path) {
+        navigate(path, { replace: true });
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [inRoom, id, navigate]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('milty-page--map', pageTab === 'map');
@@ -315,6 +347,49 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
   useEffect(() => {
     draftDoneRef.current = !!draft?.done;
   }, [draft?.done]);
+
+  // Host freed this seat → drop local player code so copy UI vanishes and
+  // Занять appears again on any open seat.
+  useEffect(() => {
+    if (inRoom || !id || !draft || auth.playerId == null) return;
+    const me = draft.players?.[auth.playerId]
+      || draft.players?.[String(auth.playerId)];
+    if (me?.claimed) return;
+    setAuth((a) => {
+      if (a.playerId == null && !a.secret) return a;
+      return { ...a, playerId: null, secret: null };
+    });
+    saveSession(id, { playerId: null, secret: null });
+  }, [inRoom, id, draft, auth.playerId]);
+
+  // After create: host must copy the admin code (also their future player code).
+  useEffect(() => {
+    if (inRoom || !id || !location.state?.showHostSessionCode) return;
+    const code = auth.adminSecret;
+    if (!code) return;
+    navigate(location.pathname, { replace: true, state: {} });
+    uiAlert(
+      [
+        'Это код админа — права хоста (undo, перегенерация, снятие игроков).',
+        'Код игрока выдаётся отдельно, когда вы займёте место. Оба кода вводятся во вкладке «Сессия».',
+      ],
+      {
+        title: 'Код админа',
+        variant: 'success',
+        copyLabel: 'Код админа',
+        copyValue: code,
+        confirmLabel: 'Скопировал',
+      },
+    );
+  }, [
+    inRoom,
+    id,
+    location.state?.showHostSessionCode,
+    location.pathname,
+    auth.adminSecret,
+    navigate,
+    uiAlert,
+  ]);
 
   useEffect(() => {
     if (!id) {
@@ -453,6 +528,11 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
   ].filter(Boolean);
 
   const onClaim = async (playerId) => {
+    // Solo only: one seat per device. In-room seating stays on room host rules.
+    if (!inRoom && auth.playerId != null) {
+      setError('Уже занято одно место — второе занять нельзя');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -463,12 +543,66 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
         await roomBinding.onHostClaimSeat(playerId);
         return;
       }
-      // Host may already have adminSecret — keep it and also sit as player.
-      const res = await claimMiltySeat(id, { playerId });
+      // Host may already have adminSecret — keep it; player code is a separate secret.
+      const res = await claimMiltySeat(id, {
+        playerId,
+        adminSecret: auth.adminSecret || undefined,
+      });
       const next = { playerId: res.playerId, secret: res.secret };
       setAuth((a) => ({ ...a, ...next }));
       saveSession(id, next);
       setDraft(res.draft);
+      if (res.secret) {
+        await uiAlert(
+          [
+            'Место за вами. Сохраните код игрока — он нужен, чтобы зайти с другого устройства.',
+            auth.adminSecret
+              ? 'Код админа у вас отдельный (права хоста). Оба кода — во вкладке «Сессия».'
+              : 'Как войти снова: вкладка «Сессия» или зелёный кружок у своего места → введите код.',
+          ],
+          {
+            title: 'Место занято',
+            variant: 'success',
+            copyLabel: 'Код игрока',
+            copyValue: res.secret,
+            confirmLabel: 'Понятно',
+          },
+        );
+      }
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Re-open a claimed solo seat from another device with the player code. */
+  const onReclaim = async (playerId) => {
+    if (inRoom || !id) return;
+    const entered = await uiPrompt('Введите код игрока для этого места', {
+      title: 'Код игрока',
+      placeholder: 'Код с того устройства, где садились',
+      confirmLabel: 'Войти',
+      cancelLabel: 'Отмена',
+    });
+    if (entered == null) return;
+    const secret = String(entered).trim();
+    if (!secret) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await fetchMiltyDraft(id, { playerId, secret });
+      if (!data?.draft?.you) {
+        throw new Error('Неверный код игрока');
+      }
+      const next = {
+        playerId: String(data.draft.you.playerId || playerId),
+        secret,
+      };
+      setAuth((a) => ({ ...a, ...next }));
+      saveSession(id, next);
+      setDraft(data.draft);
+      setArchived(!!data.archived);
     } catch (err) {
       setError(String(err?.message || err));
     } finally {
@@ -477,12 +611,15 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
   };
 
   const onUnclaim = async (playerId) => {
-    const ok = await uiConfirm('Освободить это место?', {
-      title: 'Отменить занятие',
-      confirmLabel: 'Освободить',
-      cancelLabel: 'Отмена',
-      variant: 'info',
-    });
+    const ok = await uiConfirm(
+      inRoom ? 'Освободить это место?' : 'Снять игрока с этого места?',
+      {
+        title: inRoom ? 'Отменить занятие' : 'Место хоста',
+        confirmLabel: inRoom ? 'Освободить' : 'Снять',
+        cancelLabel: 'Отмена',
+        variant: 'info',
+      },
+    );
     if (!ok) return;
     setBusy(true);
     setError(null);
@@ -494,9 +631,11 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
         await roomBinding.onHostReleaseSeat(playerId);
         return;
       }
+      if (!auth.adminSecret) {
+        throw new Error('Только хост может снять игрока с места');
+      }
       const res = await unclaimMiltySeat(id, {
         playerId,
-        secret: auth.secret,
         adminSecret: auth.adminSecret,
       });
       const wasMine = String(auth.playerId) === String(playerId);
@@ -656,6 +795,60 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
     }
   };
 
+  const onSessionLogin = async () => {
+    if (inRoom || !id) return;
+    const code = String(sessionCode || '').trim();
+    if (!code) {
+      setSessionNote('Введите код игрока или код админа');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSessionNote(null);
+    try {
+      const asAdmin = await fetchMiltyDraft(id, { adminSecret: code });
+      if (asAdmin?.draft?.you?.isAdmin || asAdmin?.draft?.adminSecret) {
+        const next = {
+          adminSecret: code,
+          playerId: auth.playerId,
+          secret: auth.secret,
+        };
+        setDraft(asAdmin.draft);
+        setArchived(!!asAdmin.archived);
+        setAuth((a) => ({ ...a, ...next }));
+        saveSession(id, { adminSecret: code });
+        setSessionNote('Вход как хост (код админа). Код игрока вводится отдельно, если нужно место.');
+        setSessionCode('');
+        return;
+      }
+
+      const order = draft?.playerOrder || asAdmin?.draft?.playerOrder || [];
+      const players = draft?.players || asAdmin?.draft?.players || {};
+      for (const pid of order) {
+        if (!players?.[pid]?.claimed) continue;
+        const data = await fetchMiltyDraft(id, { playerId: pid, secret: code });
+        if (data?.draft?.you && !data.draft.you.isAdmin) {
+          const next = {
+            playerId: String(data.draft.you.playerId || pid),
+            secret: code,
+          };
+          setAuth((a) => ({ ...a, ...next }));
+          saveSession(id, next);
+          setDraft(data.draft);
+          setArchived(!!data.archived);
+          setSessionNote('Вход как игрок');
+          setSessionCode('');
+          return;
+        }
+      }
+      setSessionNote('Неверный код игрока или админа');
+    } catch (err) {
+      setSessionNote(String(err?.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const result = draft?.done ? assembleResult(draft) : null;
 
   if (error && !draft) {
@@ -668,7 +861,10 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
             <button
               type="button"
               className="milty-draft-tool"
-              onClick={() => navigate('/milty/history', id ? { state: { backToDraftId: id } } : undefined)}
+              onClick={() => {
+                allowHistoryLeaveRef.current = true;
+                navigate('/milty/history', id ? { state: { backToDraftId: id } } : undefined);
+              }}
             >
               История драфтов
             </button>
@@ -676,6 +872,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
               type="button"
               className="milty-draft-tool"
               onClick={() => {
+                allowHistoryLeaveRef.current = true;
                 clearLastStandaloneRoute();
                 navigate('/milty');
               }}
@@ -735,6 +932,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
     { id: 'draft', label: 'Драфт' },
     { id: 'map', label: 'Карта' },
     { id: 'log', label: 'Лог' },
+    ...(!inRoom && !archived ? [{ id: 'session', label: 'Сессия' }] : []),
     ...(isHost ? [{ id: 'regen', label: 'Перегенерация' }] : []),
   ];
   const activePage = pageTabs.some((t) => t.id === pageTab) ? pageTab : 'draft';
@@ -770,9 +968,11 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
 
   const hostKey = inRoom ? (roomBinding?.hostKey || null) : null;
   const seatSecret = inRoom ? (roomBinding?.seatSecret || null) : null;
+  const playerCode = !inRoom ? (auth.secret || null) : null;
   const copyHostKey = () => copyText(hostKey, setHostKeyCopied);
   const copyAdminLink = () => copyText(adminLink, setHostKeyCopied);
   const copySeatSecret = () => copyText(seatSecret, setSeatSecretCopied);
+  const copyPlayerCode = () => copyText(playerCode, setPlayerCodeCopied);
 
   return (
     <div className="milty-draft hub-shell hub-shell--column">
@@ -816,16 +1016,44 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
           <div className="milty-draft__tools">
             <div className="milty-draft__codes">
               <div className="milty-draft__codes-wide">
-                <span className="milty-draft-code" title={draftCode}>{draftCode}</span>
-                <button
-                  type="button"
-                  className={`milty-draft-tool milty-draft-tool--share${codeCopied ? ' is-copied' : ''}`}
-                  onClick={copyRoomCode}
-                  title={`Скопировать код ${draftCode}`}
-                >
-                  <i className={`fa-solid ${codeCopied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
-                  {codeCopied ? 'Скопировано' : 'Код'}
-                </button>
+                {inRoom ? (
+                  <>
+                    <span className="milty-draft-code" title={draftCode}>{draftCode}</span>
+                    <button
+                      type="button"
+                      className={`milty-draft-tool milty-draft-tool--share${codeCopied ? ' is-copied' : ''}`}
+                      onClick={copyRoomCode}
+                      title={`Скопировать код ${draftCode}`}
+                    >
+                      <i className={`fa-solid ${codeCopied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
+                      {codeCopied ? 'Скопировано' : 'Код'}
+                    </button>
+                  </>
+                ) : null}
+                {playerCode && (
+                  <button
+                    type="button"
+                    className={`milty-draft-tool milty-draft-tool--seat-key${playerCodeCopied ? ' is-copied' : ''}`}
+                    onClick={copyPlayerCode}
+                    title={`Код игрока ${playerCode}: вход на своё место с другого устройства`}
+                    aria-label="Скопировать код игрока"
+                  >
+                    <i className={`fa-solid ${playerCodeCopied ? 'fa-check' : 'fa-chair'}`} aria-hidden="true" />
+                    {playerCodeCopied ? 'Игрок ✓' : 'Игрок'}
+                  </button>
+                )}
+                {auth.adminSecret && !inRoom && (
+                  <button
+                    type="button"
+                    className={`milty-draft-tool milty-draft-tool--host-key${hostKeyCopied ? ' is-copied' : ''}`}
+                    onClick={() => copyText(auth.adminSecret, setHostKeyCopied)}
+                    title={`Код админа: вкладка «Сессия» на другом устройстве`}
+                    aria-label="Скопировать код админа"
+                  >
+                    <i className={`fa-solid ${hostKeyCopied ? 'fa-check' : 'fa-key'}`} aria-hidden="true" />
+                    {hostKeyCopied ? 'Админ ✓' : 'Админ'}
+                  </button>
+                )}
                 {seatSecret && (
                   <button
                     type="button"
@@ -850,18 +1078,6 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                     {hostKeyCopied ? 'Хост ✓' : 'Хост'}
                   </button>
                 )}
-                {!inRoom && adminLink && (
-                  <button
-                    type="button"
-                    className={`milty-draft-tool milty-draft-tool--host-key${hostKeyCopied ? ' is-copied' : ''}`}
-                    onClick={copyAdminLink}
-                    title="Админ-ссылка: открыть драфт как хост на другом устройстве. Не давайте игрокам."
-                    aria-label="Скопировать админ-ссылку"
-                  >
-                    <i className={`fa-solid ${hostKeyCopied ? 'fa-check' : 'fa-key'}`} aria-hidden="true" />
-                    {hostKeyCopied ? 'Админ ✓' : 'Админ'}
-                  </button>
-                )}
               </div>
 
               <div className="milty-draft__conn" ref={connRef}>
@@ -872,7 +1088,9 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                   aria-label={
                     seatSecret
                       ? 'Подключение: код комнаты и код места'
-                      : (inRoom ? 'Подключение: код комнаты' : 'Код драфта и админ-ссылка')
+                      : (inRoom
+                        ? 'Подключение: код комнаты'
+                        : (playerCode ? 'Код драфта и код игрока' : 'Код драфта и админ-ссылка'))
                   }
                   title="Подключение"
                   onClick={() => setConnOpen((v) => !v)}
@@ -901,10 +1119,50 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                       </div>
                       {!inRoom ? (
                         <p className="milty-draft-conn-hint">
-                          Игроки: главная → «Войти по коду» → этот код. Без прав хоста.
+                          Игроки: ссылка /milty/… или главная → «Войти по коду». Место — в драфте; после посадки сохраните код игрока.
                         </p>
                       ) : null}
                     </div>
+                    {playerCode && (
+                      <div className="milty-draft-conn-block">
+                        <div className="milty-draft-conn-label">Код игрока</div>
+                        <div className="milty-draft-conn-row">
+                          <span className="milty-draft-conn-code">{playerCode}</span>
+                          <button
+                            type="button"
+                            className="milty-draft-conn-copy"
+                            onClick={copyPlayerCode}
+                            aria-label="Скопировать код игрока"
+                            title={playerCodeCopied ? 'Скопировано' : 'Скопировать'}
+                          >
+                            <i className={`fa-solid ${playerCodeCopied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
+                          </button>
+                        </div>
+                        <p className="milty-draft-conn-hint">
+                          С другого устройства: вкладка «Сессия» → код игрока.
+                        </p>
+                      </div>
+                    )}
+                    {auth.adminSecret && !inRoom && (
+                      <div className="milty-draft-conn-block">
+                        <div className="milty-draft-conn-label">Код админа</div>
+                        <div className="milty-draft-conn-row">
+                          <span className="milty-draft-conn-code is-host">{auth.adminSecret}</span>
+                          <button
+                            type="button"
+                            className="milty-draft-conn-copy"
+                            onClick={() => copyText(auth.adminSecret, setHostKeyCopied)}
+                            aria-label="Скопировать код админа"
+                            title={hostKeyCopied ? 'Скопировано' : 'Скопировать'}
+                          >
+                            <i className={`fa-solid ${hostKeyCopied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
+                          </button>
+                        </div>
+                        <p className="milty-draft-conn-hint">
+                          Отдельно от кода игрока. Вкладка «Сессия» → код админа.
+                        </p>
+                      </div>
+                    )}
                     {seatSecret && (
                       <div className="milty-draft-conn-block">
                         <div className="milty-draft-conn-label">Код места</div>
@@ -998,6 +1256,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                   roomBinding.onLeave();
                   return;
                 }
+                allowHistoryLeaveRef.current = true;
                 clearLastStandaloneRoute();
                 navigate('/');
               }}
@@ -1090,21 +1349,29 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                           ? typeof roomBinding?.onHostClaimSeat === 'function'
                           : !!auth.adminSecret
                       );
-                    // Host may sit / switch free seats; guest only if not yet seated.
-                    const canClaimHere = !seatTaken && (
-                      hostCanSit
-                      || (!inRoom && !auth.secret)
-                    );
+                    // In-room: keep original seat-dot UX. Solo: Занять + host free / reclaim.
                     const noPicks = p.faction == null && p.slice == null && p.position == null;
-                    const canFreeHere = seatTaken && noPicks && (
-                      isYou
-                      || (hostCanSit && (isYou || !!auth.adminSecret || !!roomBinding?.hostKey))
+                    const alreadySeatedSolo = !inRoom && mySeatId != null;
+                    const canClaimHere = !seatTaken && (
+                      inRoom
+                        ? hostCanSit
+                        : (!alreadySeatedSolo && (hostCanSit || !auth.secret))
                     );
-                    const dotActive = !busy && (canClaimHere || canFreeHere);
-                    const dotAction = () => {
-                      if (seatTaken && canFreeHere) onUnclaim(pid);
-                      else if (!seatTaken && canClaimHere) onClaim(pid);
-                    };
+                    const canFreeHere = inRoom
+                      && seatTaken
+                      && noPicks
+                      && (
+                        isYou
+                        || (hostCanSit && (isYou || !!auth.adminSecret || !!roomBinding?.hostKey))
+                      );
+                    const canHostFreeHere = !inRoom && seatTaken && hostCanSit;
+                    const canReclaimHere = !inRoom
+                      && seatTaken
+                      && !auth.secret
+                      && !isYou
+                      && !canHostFreeHere;
+                    const roomDotActive = !busy && (canClaimHere || canFreeHere);
+                    const soloSeatActive = !busy && (canHostFreeHere || canReclaimHere);
                     return (
                       <article
                         key={pid}
@@ -1123,24 +1390,58 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                             <span className="milty-turn-card__name-text">{p.name}</span>
                             {isYou ? <span className="milty-turn-card__you">вы</span> : null}
                             {isTurn ? <span className="milty-turn-card__badge">ход</span> : null}
-                            <button
-                              type="button"
-                              className={`milty-turn-card__seat-dot${seatTaken ? ' is-on' : ''}${dotActive ? ' is-clickable' : ''}`}
-                              title={
-                                seatTaken
-                                  ? (canFreeHere ? 'Освободить место' : 'Место занято')
-                                  : (canClaimHere
-                                    ? (hostCanSit ? 'Сесть как игрок (хост+игрок)' : 'Занять место')
-                                    : 'Место свободно')
-                              }
-                              aria-label={
-                                seatTaken
-                                  ? (canFreeHere ? 'Освободить место' : 'Место занято')
-                                  : (canClaimHere ? 'Занять место' : 'Место свободно')
-                              }
-                              disabled={!dotActive}
-                              onClick={dotAction}
-                            />
+                            {inRoom ? (
+                              <button
+                                type="button"
+                                className={`milty-turn-card__seat-dot${seatTaken ? ' is-on' : ''}${roomDotActive ? ' is-clickable' : ''}`}
+                                title={
+                                  seatTaken
+                                    ? (canFreeHere ? 'Освободить место' : 'Место занято')
+                                    : (canClaimHere
+                                      ? (hostCanSit ? 'Сесть как игрок (хост+игрок)' : 'Занять место')
+                                      : 'Место свободно')
+                                }
+                                aria-label={
+                                  seatTaken
+                                    ? (canFreeHere ? 'Освободить место' : 'Место занято')
+                                    : (canClaimHere ? 'Занять место' : 'Место свободно')
+                                }
+                                disabled={!roomDotActive}
+                                onClick={() => {
+                                  if (seatTaken && canFreeHere) onUnclaim(pid);
+                                  else if (!seatTaken && canClaimHere) onClaim(pid);
+                                }}
+                              />
+                            ) : canClaimHere ? (
+                              <button
+                                type="button"
+                                className="milty-turn-card__act"
+                                disabled={busy}
+                                onClick={() => onClaim(pid)}
+                              >
+                                Занять
+                              </button>
+                            ) : seatTaken ? (
+                              <button
+                                type="button"
+                                className={`milty-turn-card__seat-dot is-on${soloSeatActive ? ' is-clickable' : ''}`}
+                                title={
+                                  canHostFreeHere
+                                    ? 'Снять игрока с места'
+                                    : (canReclaimHere ? 'Войти по коду игрока' : 'Место занято')
+                                }
+                                aria-label={
+                                  canHostFreeHere
+                                    ? 'Снять игрока с места'
+                                    : (canReclaimHere ? 'Войти по коду игрока' : 'Место занято')
+                                }
+                                disabled={!soloSeatActive}
+                                onClick={() => {
+                                  if (canHostFreeHere) onUnclaim(pid);
+                                  else if (canReclaimHere) onReclaim(pid);
+                                }}
+                              />
+                            ) : null}
                           </div>
                           <div className="milty-turn-card__meta">
                             {!fac ? (
@@ -1427,6 +1728,63 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                 }).reverse()}
               </ol>
             )}
+          </section>
+        )}
+
+        {activePage === 'session' && !inRoom && (
+          <section className="milty-draft__panel">
+            <h2 className="milty-draft-label">Сессия</h2>
+            <p className="milty-draft-hint">
+              Код админа и код игрока — разные. Введите нужный: админ даёт права хоста, игрок — ваше место.
+            </p>
+            <label className="milty-session-field">
+              <span className="milty-draft-conn-label">Код</span>
+              <div className="milty-session-row">
+                <input
+                  className="milty-session-input"
+                  value={sessionCode}
+                  onChange={(e) => setSessionCode(e.target.value)}
+                  placeholder="Код игрока или админа"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={busy}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      onSessionLogin();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="milty-draft-tool milty-draft-tool--accent"
+                  disabled={busy || !String(sessionCode || '').trim()}
+                  onClick={onSessionLogin}
+                >
+                  Войти
+                </button>
+              </div>
+            </label>
+            {sessionNote ? (
+              <p className={`milty-draft-hint${/неверн|ошиб|error/i.test(sessionNote) ? ' milty-draft-error' : ''}`} role="status">
+                {sessionNote}
+              </p>
+            ) : null}
+            {(auth.adminSecret || auth.secret) ? (
+              <div className="milty-draft-conn-block" style={{ marginTop: '1rem' }}>
+                <div className="milty-draft-conn-label">Текущая сессия на устройстве</div>
+                {auth.adminSecret ? (
+                  <p className="milty-draft-hint">Хост: код сохранён</p>
+                ) : null}
+                {auth.secret ? (
+                  <p className="milty-draft-hint">
+                    Игрок: место {auth.playerId != null ? `#${auth.playerId}` : '—'}
+                  </p>
+                ) : (
+                  <p className="milty-draft-hint">Игрок: место не занято</p>
+                )}
+              </div>
+            ) : null}
           </section>
         )}
 

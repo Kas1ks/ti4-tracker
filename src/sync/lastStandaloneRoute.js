@@ -7,6 +7,7 @@
  * must NOT erase this path; only a real ti4_room_session owns reopen.
  */
 
+import { isStandaloneDisplay } from '../pwaDisplayMode.js';
 import { ROOM_SESSION_KEY } from './roomSession.js';
 
 export const LAST_STANDALONE_ROUTE_KEY = 'ti4_last_standalone_route';
@@ -65,13 +66,15 @@ function hasPartyRoomSession() {
 }
 
 /**
- * Run before React mounts. PWA start_url is "/" — bounce to the last solo
- * milty draft when there is no party room session.
+ * Run before React mounts. Only installed PWA (start_url "/") — never the
+ * normal browser tab. Bounce to the last solo milty when there is no party session.
  * @returns {boolean} true if history was rewritten
  */
 export function restoreLastStandaloneRouteOnBoot() {
   try {
     if (typeof window === 'undefined') return false;
+    // Web tab must keep the typed URL; reopen-to-draft is PWA-only.
+    if (!isStandaloneDisplay()) return false;
     const here = String(window.location.pathname || '').replace(/\/$/, '') || '/';
     if (here !== '/') return false;
     if (hasPartyRoomSession()) return false;
