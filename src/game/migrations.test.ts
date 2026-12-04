@@ -42,9 +42,26 @@ describe('roomContract parsers', () => {
     });
   });
 
+  it('accepts milty lobby snapshots with null state', () => {
+    const view = parseRoomPublicView({
+      roomId: 'MILTY1',
+      seq: 0,
+      state: null,
+      milty: { draftId: 'MILTY1', status: 'drafting' },
+      claimedSeats: [],
+      canUndo: false,
+    });
+    expect(view).toMatchObject({
+      roomId: 'MILTY1',
+      seq: 0,
+      state: null,
+    });
+  });
+
   it('rejects garbage snapshots', () => {
     expect(parseRoomPublicView(null)).toBeNull();
     expect(parseRoomPublicView({ roomId: 'X' })).toBeNull();
+    expect(parseRoomPublicView({ roomId: 'ABC123', seq: 0, state: null })).toBeNull();
     expect(parseRoomActionResult({ seq: 1 })).toBeNull();
   });
 });

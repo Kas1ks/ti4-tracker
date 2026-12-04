@@ -76,45 +76,53 @@ function playerGateMessage(error) {
 function loadInitialSyncedGame() {
   const session = loadRoomSession();
   const state = loadGameState();
-  const staleShare = !session?.roomId ? loadRoomShare() : null;
-  // Dead room left a local mid-game copy with no session — drop it.
-  // staleShare covers older "keep local solo" orphans before wasLive existed.
-  if (state?.isGameActive && !session?.roomId && (loadWasLiveRoom() || staleShare)) {
+  // Orphan mid-game copy with no session — drop the board, but keep share /
+  // wasLive / seat secrets so PWA reopen can reclaim the room.
+  if (state?.isGameActive && !session?.roomId && (loadWasLiveRoom() || loadRoomShare())) {
     clearGameState();
-    clearRoomShare();
-    clearWasLiveRoom();
     return loadGameState();
   }
-  if (!session?.roomId) clearRoomShare();
   return state;
+}
+
+function loadHydratedRoom() {
+  const saved = loadRoomSession();
+  if (!saved?.roomId) return null;
+  return {
+    roomId: saved.roomId,
+    hostKey: saved.hostKey,
+    sessionToken: saved.sessionToken,
+    role: saved.role || ROLES.VIEWER,
+    seatPlayerId: saved.seatPlayerId ?? null,
+    seatSecret: loadSeatSecret(saved.roomId, saved.seatPlayerId),
+    seq: saved.seq || 0,
+    claimedSeats: [],
+    milty: saved.milty || null,
+    phase: saved.phase || (saved.milty?.status === 'drafting' ? 'milty' : 'setup'),
+    miltySecret: saved.miltySecret || null,
+    miltyAdminSecret: saved.miltyAdminSecret || null,
+    hostOnline: true,
+  };
 }
 
 export function useSyncedGame() {
   const [game, setGame] = useReducer(syncedReducer, null, loadInitialSyncedGame);
-  const [room, setRoom] = useState(() => {
-    const saved = loadRoomSession();
-    if (!saved?.roomId) return null;
-    return {
-      roomId: saved.roomId,
-      hostKey: saved.hostKey,
-      sessionToken: saved.sessionToken,
-      role: saved.role || ROLES.VIEWER,
-      seatPlayerId: saved.seatPlayerId ?? null,
-      seatSecret: loadSeatSecret(saved.roomId, saved.seatPlayerId),
-      seq: saved.seq || 0,
-      claimedSeats: [],
-    };
+  const [room, setRoom] = useState(loadHydratedRoom);
+  // Session in localStorage → already "live" for UI (new tab / PWA reopen).
+  // Background snapshot only refreshes state; it must not bounce through hub.
+  const [roomStatus, setRoomStatus] = useState(() => {
+    if (loadRoomSession()?.roomId) return 'live';
+    if (loadWasLiveRoom() || loadRoomShare()?.roomId) return 'connecting';
+    return 'solo';
   });
-  const [roomStatus, setRoomStatus] = useState(() => (loadRoomSession()?.roomId ? 'connecting' : 'solo'));
   /** Wi‑Fi codes while a live session exists (cleared when the room dies). */
   const [roomShare, setRoomShare] = useState(() => {
     const saved = loadRoomSession();
-    if (!saved?.roomId) {
-      // Stale share without a session = dead room ghost — drop it.
-      clearRoomShare();
-      return null;
-    }
     const existing = loadRoomShare();
+    if (!saved?.roomId) {
+      // Keep share codes for reopen reclaim when session was wiped.
+      return existing;
+    }
     if (existing?.roomId === saved.roomId) return existing;
     const share = {
       roomId: saved.roomId,
@@ -135,7 +143,7 @@ export function useSyncedGame() {
   /** Live milty draft payload from room SSE (in-room draft sync fallback). */
   const [miltyLiveDraft, setMiltyLiveDraft] = useState(null);
   const seqRef = useRef(loadRoomSession()?.seq || 0);
-  const roomRef = useRef(null);
+  const roomRef = useRef(room);
   const gameRef = useRef(game);
   const soloUndoStackRef = useRef([]);
   /** Bumped on leave / reset so in-flight join/restore cannot reattach. */
@@ -253,6 +261,7 @@ export function useSyncedGame() {
 
     /** Room is gone for real — drop local party copy. */
     const wipeGoneRoom = (message) => {
+      if (cancelled || sessionGenRef.current !== gen) return;
       clearRoomSession();
       clearRoomShare();
       clearWasLiveRoom();
@@ -265,6 +274,13 @@ export function useSyncedGame() {
       setGame({ type: 'RESET_GAME' });
       setSyncLink('idle');
       setRoomError(message);
+    };
+
+    /** Snapshot may omit `state` during milty lobby (createRoom(null)). */
+    const isUsableSnapshot = (snap) => {
+      if (!snap || typeof snap !== 'object') return false;
+      if (snap.partyEnded) return false;
+      return !!(snap.roomId || snap.state || snap.milty);
     };
 
     const enterLive = (next, { state, canUndo: undoFlag, seq } = {}) => {
@@ -289,6 +305,8 @@ export function useSyncedGame() {
       const prev = roomRef.current;
       const phaseFromSnap = snap?.phase
         || (snap?.milty?.status === 'drafting' ? 'milty' : null);
+      const phaseFromSaved = saved.phase
+        || (saved.milty?.status === 'drafting' ? 'milty' : null);
       return {
         roomId: saved.roomId,
         hostKey: saved.hostKey,
@@ -298,8 +316,8 @@ export function useSyncedGame() {
         seatSecret: loadSeatSecret(saved.roomId, saved.seatPlayerId),
         seq: typeof snap?.seq === 'number' ? snap.seq : (saved.seq || 0),
         claimedSeats: snap?.claimedSeats || prev?.claimedSeats || [],
-        milty: snap?.milty ?? prev?.milty ?? null,
-        phase: phaseFromSnap || prev?.phase || 'setup',
+        milty: snap?.milty ?? prev?.milty ?? saved.milty ?? null,
+        phase: phaseFromSnap || prev?.phase || phaseFromSaved || 'setup',
         miltySecret: saved.miltySecret || null,
         miltyAdminSecret: saved.miltyAdminSecret || null,
         hostOnline: snap ? snap.hostOnline !== false : (prev?.hostOnline !== false),
@@ -374,19 +392,14 @@ export function useSyncedGame() {
     });
 
     const restoreFromSaved = async (saved) => {
-      setRoomStatus('connecting');
       setRoomError(null);
-      // Short retries for Durable Object cold start — then go live with cache.
-      const delays = [0, 450, 1100];
-      let lastErr = null;
-      let snap = null;
+      // Instant: new tab / PWA reopen must not flash the hub while snapshot loads.
+      enterLiveFromSaved(saved, null);
 
+      const delays = [0, 450, 1100];
       for (let i = 0; i < delays.length; i += 1) {
         if (cancelled || sessionGenRef.current !== gen) return;
-        if (delays[i]) {
-          setRoomError('Восстановление комнаты…');
-          await sleep(delays[i]);
-        }
+        if (delays[i]) await sleep(delays[i]);
         if (cancelled || sessionGenRef.current !== gen) return;
         try {
           const next = await withTimeout(
@@ -396,46 +409,91 @@ export function useSyncedGame() {
             4000,
           );
           if (cancelled || sessionGenRef.current !== gen) return;
-          if (!next?.state) throw new Error('not-found');
-          if (next.partyEnded) throw new Error('party-ended');
-          snap = next;
-          break;
+          // Only a confirmed ended party drops the local session.
+          if (next?.partyEnded) {
+            wipeGoneRoom('Комната недоступна: party-ended');
+            return;
+          }
+          if (!isUsableSnapshot(next)) continue;
+          enterLiveFromSaved(saved, next);
+          return;
         } catch (err) {
-          lastErr = err;
-          if (isGoneError(err)) break;
+          // Transient not-found / offline / timeout: keep the live local session.
+          if (String(err?.message || err).includes('party-ended')) {
+            wipeGoneRoom(`Комната недоступна: ${err.message || err}`);
+            return;
+          }
         }
       }
-
-      if (cancelled || sessionGenRef.current !== gen) return;
-
-      if (isGoneError(lastErr) && !snap) {
-        wipeGoneRoom(`Комната недоступна: ${lastErr.message || lastErr}`);
-        return;
-      }
-
-      // Snapshot ok OR network still down — same token either way. SSE gated until live.
-      enterLiveFromSaved(saved, snap);
     };
 
-    const bootstrapFromWasLive = async () => {
+    const bootstrapMissingSession = async () => {
+      const candidates = [];
       const wasLiveId = loadWasLiveRoom();
-      if (!wasLiveId) return false;
-      const recent = listRecentRooms().find((r) => r.roomId === wasLiveId);
-      const seatPlayerId = recent?.seatPlayerId;
-      if (seatPlayerId == null) return false;
-      const secret = loadSeatSecret(wasLiveId, seatPlayerId);
-      if (!secret) return false;
+      const share = loadRoomShare();
+      if (wasLiveId) {
+        const recent = listRecentRooms().find((r) => r.roomId === wasLiveId);
+        candidates.push({
+          roomId: wasLiveId,
+          seatPlayerId: recent?.seatPlayerId ?? null,
+          hostKey: share?.roomId === wasLiveId ? share.hostKey : null,
+        });
+      }
+      for (const recent of listRecentRooms()) {
+        if (candidates.some((c) => c.roomId === recent.roomId)) continue;
+        candidates.push({
+          roomId: recent.roomId,
+          seatPlayerId: recent.seatPlayerId ?? null,
+          hostKey: null,
+        });
+      }
+      if (share?.roomId && share.hostKey && !candidates.some((c) => c.roomId === share.roomId)) {
+        candidates.push({
+          roomId: share.roomId,
+          seatPlayerId: null,
+          hostKey: share.hostKey,
+        });
+      }
+
+      const actionable = candidates.filter((c) => (
+        c.hostKey || (c.seatPlayerId != null && loadSeatSecret(c.roomId, c.seatPlayerId))
+      )).slice(0, 3);
+      if (actionable.length === 0) return false;
+
       setRoomStatus('connecting');
       setRoomError('Восстановление места…');
-      try {
-        const joined = await withTimeout(reclaimPlayerSeat(wasLiveId, seatPlayerId), 4000);
-        if (joined) return applyJoined(joined, wasLiveId);
-      } catch (err) {
-        if (isGoneError(err)) {
-          clearWasLiveRoom();
-          return false;
+
+      for (const candidate of actionable) {
+        if (cancelled || sessionGenRef.current !== gen) return false;
+        if (candidate.hostKey) {
+          try {
+            const claimed = await withTimeout(
+              claimHostSession(candidate.roomId, { hostKey: candidate.hostKey }),
+              4000,
+            );
+            if (claimed) {
+              return applyJoined(claimed, candidate.roomId, {
+                hostKey: claimed.hostKey || candidate.hostKey,
+                miltyAdminSecret: claimed.miltyAdminSecret,
+              });
+            }
+          } catch (err) {
+            if (isGoneError(err)) continue;
+          }
+        }
+        if (candidate.seatPlayerId != null && loadSeatSecret(candidate.roomId, candidate.seatPlayerId)) {
+          try {
+            const joined = await withTimeout(
+              reclaimPlayerSeat(candidate.roomId, candidate.seatPlayerId),
+              4000,
+            );
+            if (joined) return applyJoined(joined, candidate.roomId);
+          } catch (err) {
+            if (isGoneError(err)) continue;
+          }
         }
       }
+
       clearWasLiveRoom();
       return false;
     };
@@ -446,7 +504,7 @@ export function useSyncedGame() {
         await restoreFromSaved(saved);
         return;
       }
-      const recovered = await bootstrapFromWasLive();
+      const recovered = await bootstrapMissingSession();
       if (!recovered && !cancelled && sessionGenRef.current === gen) {
         setRoomStatus('solo');
         setRoomError(null);

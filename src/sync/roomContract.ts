@@ -4,7 +4,8 @@ import type { GameState, Role } from '../game/types';
 export interface RoomPublicView {
   roomId: string;
   seq: number;
-  state: GameState;
+  /** Null while a milty lobby has not promoted to a game table yet. */
+  state: GameState | null;
   updatedAt: string | null;
   createdAt: string | null;
   lastActivityAt: string | null;
@@ -44,6 +45,26 @@ export function parseRoomPublicView(raw: unknown): RoomPublicView | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.roomId !== 'string' || !raw.roomId || raw.roomId.length > 32) return null;
   if (typeof raw.seq !== 'number' || !Number.isFinite(raw.seq) || raw.seq < 0) return null;
+
+  // Milty lobbies are created with state=null — still a valid public view.
+  const milty = isRecord(raw.milty) ? raw.milty : null;
+  if (raw.state == null) {
+    if (!milty) return null;
+    const claimedSeats = Array.isArray(raw.claimedSeats) ? raw.claimedSeats.slice(0, 16) : [];
+    const securedSeats = Array.isArray(raw.securedSeats) ? raw.securedSeats.slice(0, 16) : [];
+    return {
+      roomId: raw.roomId,
+      seq: raw.seq,
+      state: null,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : null,
+      lastActivityAt: typeof raw.lastActivityAt === 'string' ? raw.lastActivityAt : null,
+      expiresAt: typeof raw.expiresAt === 'string' ? raw.expiresAt : null,
+      claimedSeats: claimedSeats as Array<number | string>,
+      securedSeats: securedSeats as Array<number | string>,
+      canUndo: !!raw.canUndo,
+    };
+  }
   if (!isRecord(raw.state)) return null;
 
   // Soft shape check — full normalize happens in gameState.

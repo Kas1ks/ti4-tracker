@@ -37,6 +37,8 @@ describe('roomSession', () => {
       role: 'admin',
       seatPlayerId: null,
       seq: 4,
+      phase: 'milty',
+      milty: { draftId: 'abc123', status: 'drafting', adminSecret: 'secret' },
     });
     expect(loadRoomSession()).toEqual({
       roomId: 'ABC123',
@@ -47,6 +49,8 @@ describe('roomSession', () => {
       seq: 4,
       miltySecret: null,
       miltyAdminSecret: null,
+      phase: 'milty',
+      milty: { draftId: 'ABC123', status: 'drafting' },
     });
     expect(localStorage.getItem(ROOM_SESSION_KEY)).toBeTruthy();
   });

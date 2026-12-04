@@ -1,4 +1,4 @@
-/** Persist live-room credentials so F5 keeps the same session. */
+/** Persist live-room credentials so F5 / new tab keeps the same session. */
 
 export const ROOM_SESSION_KEY = 'ti4_room_session';
 /** Wi‑Fi badge codes while the live session exists. */
@@ -14,6 +14,10 @@ export const WAS_LIVE_ROOM_KEY = 'ti4_was_live_room';
  *   role: string,
  *   seatPlayerId: number | string | null,
  *   seq?: number,
+ *   miltySecret?: string | null,
+ *   miltyAdminSecret?: string | null,
+ *   phase?: string | null,
+ *   milty?: { draftId?: string, status?: string } | null,
  * }} RoomSession
  */
 
@@ -24,6 +28,16 @@ export const WAS_LIVE_ROOM_KEY = 'ti4_was_live_room';
  *   role: string | null,
  * }} RoomShare
  */
+
+function compactMilty(milty) {
+  if (!milty || typeof milty !== 'object') return null;
+  const draftId = milty.draftId ? String(milty.draftId).toUpperCase() : null;
+  if (!draftId) return null;
+  return {
+    draftId,
+    status: milty.status ? String(milty.status) : 'drafting',
+  };
+}
 
 /** @returns {RoomSession | null} */
 export function loadRoomSession() {
@@ -41,6 +55,8 @@ export function loadRoomSession() {
       seq: typeof data.seq === 'number' ? data.seq : 0,
       miltySecret: data.miltySecret || null,
       miltyAdminSecret: data.miltyAdminSecret || null,
+      phase: data.phase || null,
+      milty: compactMilty(data.milty),
     };
   } catch {
     return null;
@@ -63,6 +79,8 @@ export function saveRoomSession(session) {
       seq: typeof session.seq === 'number' ? session.seq : 0,
       miltySecret: session.miltySecret || null,
       miltyAdminSecret: session.miltyAdminSecret || null,
+      phase: session.phase || null,
+      milty: compactMilty(session.milty),
     }));
     markWasLiveRoom(session.roomId);
   } catch {
