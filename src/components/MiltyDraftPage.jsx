@@ -355,6 +355,14 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
     };
   }, [connOpen]);
 
+  // Must stay above early returns — loading/error paths skip the main render.
+  const adminLink = useMemo(() => {
+    if (inRoom || !id || !auth.adminSecret || typeof window === 'undefined') return null;
+    const url = new URL(`/milty/${encodeURIComponent(id)}`, window.location.origin);
+    url.searchParams.set('admin', auth.adminSecret);
+    return url.toString();
+  }, [inRoom, id, auth.adminSecret]);
+
   const currentName = draft?.players?.[draft.currentPlayerId]?.name;
   const pickTotal = draft?.playerOrder?.length ? draft.playerOrder.length * 3 : 0;
   const pickNow = draft
@@ -710,12 +718,6 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
 
   const hostKey = inRoom ? (roomBinding?.hostKey || null) : null;
   const seatSecret = inRoom ? (roomBinding?.seatSecret || null) : null;
-  const adminLink = useMemo(() => {
-    if (inRoom || !id || !auth.adminSecret || typeof window === 'undefined') return null;
-    const url = new URL(`/milty/${encodeURIComponent(id)}`, window.location.origin);
-    url.searchParams.set('admin', auth.adminSecret);
-    return url.toString();
-  }, [inRoom, id, auth.adminSecret]);
   const copyHostKey = () => copyText(hostKey, setHostKeyCopied);
   const copyAdminLink = () => copyText(adminLink, setHostKeyCopied);
   const copySeatSecret = () => copyText(seatSecret, setSeatSecretCopied);
