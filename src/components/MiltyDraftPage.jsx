@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import brandMarkLg from '../assets/brand-mark-lg.png';
 import { useAllowPageZoom } from '../hooks/useAllowPageZoom';
@@ -355,13 +355,14 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
     };
   }, [connOpen]);
 
-  // Must stay above early returns — loading/error paths skip the main render.
-  const adminLink = useMemo(() => {
-    if (inRoom || !id || !auth.adminSecret || typeof window === 'undefined') return null;
+  // Plain value (not useMemo): must not sit after loading/error early returns —
+  // a conditional hook here blanked the whole page (black screen) on mobile.
+  let adminLink = null;
+  if (!inRoom && id && auth.adminSecret && typeof window !== 'undefined') {
     const url = new URL(`/milty/${encodeURIComponent(id)}`, window.location.origin);
     url.searchParams.set('admin', auth.adminSecret);
-    return url.toString();
-  }, [inRoom, id, auth.adminSecret]);
+    adminLink = url.toString();
+  }
 
   const currentName = draft?.players?.[draft.currentPlayerId]?.name;
   const pickTotal = draft?.playerOrder?.length ? draft.playerOrder.length * 3 : 0;
@@ -621,18 +622,20 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
     return (
       <div className="milty-draft hub-shell hub-shell--column">
         <HubCosmosBackdrop />
-        <div className="milty-draft__stage milty-draft__stage--center">
-          <p className="milty-draft-error">{error}</p>
-          <button
-            type="button"
-            className="milty-draft-tool"
-            onClick={() => navigate('/milty/history', id ? { state: { backToDraftId: id } } : undefined)}
-          >
-            История драфтов
-          </button>
-          <button type="button" className="milty-draft-tool" onClick={() => navigate('/milty')}>
-            Создать новый
-          </button>
+        <div className="milty-draft__scroll">
+          <div className="milty-draft__stage milty-draft__stage--center">
+            <p className="milty-draft-error">{error}</p>
+            <button
+              type="button"
+              className="milty-draft-tool"
+              onClick={() => navigate('/milty/history', id ? { state: { backToDraftId: id } } : undefined)}
+            >
+              История драфтов
+            </button>
+            <button type="button" className="milty-draft-tool" onClick={() => navigate('/milty')}>
+              Создать новый
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -642,8 +645,10 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
     return (
       <div className="milty-draft hub-shell hub-shell--column">
         <HubCosmosBackdrop />
-        <div className="milty-draft__stage milty-draft__stage--center">
-          <i className="fa-solid fa-spinner fa-spin milty-draft-spinner" aria-hidden="true" />
+        <div className="milty-draft__scroll">
+          <div className="milty-draft__stage milty-draft__stage--center">
+            <i className="fa-solid fa-spinner fa-spin milty-draft-spinner" aria-hidden="true" />
+          </div>
         </div>
       </div>
     );
