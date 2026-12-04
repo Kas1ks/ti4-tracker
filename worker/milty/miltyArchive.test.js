@@ -33,7 +33,7 @@ describe('public milty history', () => {
     resetMiltyArchiveForTests();
   });
 
-  it('splits active and archive; admin active has live health fields', async () => {
+  it('hides active drafts from public archive; admin still lists them live', async () => {
     const createdRes = await handleMiltyApi(post({
       createSecret: 'host-only',
       settings: {
@@ -51,12 +51,9 @@ describe('public milty history', () => {
       env,
     );
     const publicLiveList = await publicWhileLive.json();
-    expect(publicLiveList.active.find((d) => d.id === created.id)).toMatchObject({
-      id: created.id,
-      done: false,
-    });
     expect(publicLiveList.archive.find((d) => d.id === created.id)).toBeUndefined();
     expect(publicLiveList.drafts.find((d) => d.id === created.id)).toBeUndefined();
+    expect(publicLiveList.active).toBeUndefined();
 
     const adminListRes = await handleAdminMiltyApi(
       adminPost({ pin: 'correct-pin' }),
@@ -69,12 +66,9 @@ describe('public milty history', () => {
       id: created.id,
       gameName: 'Общий стол',
       done: false,
-      live: true,
       playersTotal: 3,
     });
     expect(live.health?.seq).toBeTypeOf('number');
-    expect(live.sseCount).toBeTypeOf('number');
-    expect(Array.isArray(live.seats)).toBe(true);
     expect(JSON.stringify(adminList)).not.toContain(created.adminSecret);
 
     await publishMiltyArchive(null, {
@@ -92,10 +86,6 @@ describe('public milty history', () => {
     );
     const doneList = await publicDone.json();
     expect(doneList.archive.find((d) => d.id === created.id)).toMatchObject({
-      id: created.id,
-      done: true,
-    });
-    expect(doneList.drafts.find((d) => d.id === created.id)).toMatchObject({
       id: created.id,
       done: true,
     });

@@ -244,13 +244,13 @@ export function MiltyCreatePage({
 
       const result = await createMiltyDraft(settings, { createSecret: secret });
       try {
-        sessionStorage.setItem(sessionKey(result.id), JSON.stringify({
+        localStorage.setItem(sessionKey(result.id), JSON.stringify({
           adminSecret: result.adminSecret,
         }));
       } catch {
         /* ignore */
       }
-      // Admin secret stays in sessionStorage — never put it in the shareable URL.
+      // Admin secret stays in localStorage on this device — never put it in the shareable URL.
       navigate(`/milty/${result.id}`);
     } catch (err) {
       const code = String(err?.message || err);
@@ -296,22 +296,11 @@ export function MiltyCreatePage({
             <button
               type="button"
               className="hub-extra-card"
-              onClick={() => navigate('/milty/history', { state: { miltyTab: 'active' } })}
-            >
-              <span className="hub-extra-card-title">Активные комнаты</span>
-              <span className="hub-extra-card-text">
-                Идущие драфты — открыть по коду из списка.
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="hub-extra-card"
-              onClick={() => navigate('/milty/history', { state: { miltyTab: 'archive' } })}
+              onClick={() => navigate('/milty/history')}
             >
               <span className="hub-extra-card-title">Архив</span>
               <span className="hub-extra-card-text">
-                Завершённые драфты: карта, выбор и лог — без кода.
+                Завершённые драфты: карта, выбор и лог — без кода. Идущие — только в админке.
               </span>
             </button>
           </div>
@@ -334,7 +323,7 @@ export function MiltyCreatePage({
             <button
               type="button"
               className="milty-history-link"
-              onClick={() => navigate('/milty/history', { state: { miltyTab: 'archive' } })}
+              onClick={() => navigate('/milty/history')}
             >
               <i className="fa-solid fa-clock-rotate-left" aria-hidden="true" />
               Архив

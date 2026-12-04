@@ -34,7 +34,17 @@ function sessionKey(id) {
 
 function loadSession(id) {
   try {
-    return JSON.parse(sessionStorage.getItem(sessionKey(id)) || 'null') || {};
+    // localStorage survives PWA kill; migrate any leftover sessionStorage row.
+    const key = sessionKey(id);
+    const fromLocal = localStorage.getItem(key);
+    if (fromLocal) return JSON.parse(fromLocal) || {};
+    const fromSession = sessionStorage.getItem(key);
+    if (fromSession) {
+      localStorage.setItem(key, fromSession);
+      sessionStorage.removeItem(key);
+      return JSON.parse(fromSession) || {};
+    }
+    return {};
   } catch {
     return {};
   }
@@ -43,7 +53,13 @@ function loadSession(id) {
 function saveSession(id, patch) {
   try {
     const prev = loadSession(id);
-    sessionStorage.setItem(sessionKey(id), JSON.stringify({ ...prev, ...patch }));
+    const next = JSON.stringify({ ...prev, ...patch });
+    localStorage.setItem(sessionKey(id), next);
+    try {
+      sessionStorage.removeItem(sessionKey(id));
+    } catch {
+      /* ignore */
+    }
   } catch {
     /* ignore */
   }

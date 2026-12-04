@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchMiltyHistory } from '../sync/miltyApi.js';
 import { HubCosmosBackdrop } from './HubCosmosBackdrop';
@@ -17,21 +17,13 @@ function formatWhen(ts) {
   }
 }
 
-const TABS = [
-  { id: 'active', label: 'Активные' },
-  { id: 'archive', label: 'Архив' },
-];
-
 export function MiltyHistoryPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const backToDraftId = location.state?.backToDraftId
     ? String(location.state.backToDraftId).toUpperCase()
     : null;
-  const initialTab = location.state?.miltyTab === 'active' ? 'active' : 'archive';
-  const [tab, setTab] = useState(initialTab);
-  const [active, setActive] = useState([]);
-  const [archive, setArchive] = useState([]);
+  const [entries, setEntries] = useState([]);
   const [status, setStatus] = useState('loading');
 
   useEffect(() => {
@@ -40,8 +32,10 @@ export function MiltyHistoryPage() {
       try {
         const data = await fetchMiltyHistory();
         if (cancelled) return;
-        setActive(Array.isArray(data.active) ? data.active : []);
-        setArchive(Array.isArray(data.archive) ? data.archive : []);
+        const list = Array.isArray(data?.archive)
+          ? data.archive
+          : (Array.isArray(data?.drafts) ? data.drafts : []);
+        setEntries(list);
         setStatus('ready');
       } catch {
         if (cancelled) return;
@@ -52,11 +46,6 @@ export function MiltyHistoryPage() {
       cancelled = true;
     };
   }, []);
-
-  const entries = useMemo(
-    () => (tab === 'active' ? active : archive),
-    [tab, active, archive],
-  );
 
   const openDraft = (entry) => {
     navigate(`/milty/${encodeURIComponent(entry.id)}`);
@@ -81,39 +70,19 @@ export function MiltyHistoryPage() {
           </button>
 
           <header className="hub-stage-head">
-            <h1 className="hub-stage-title">Milty комнаты</h1>
+            <h1 className="hub-stage-title">Архив драфтов</h1>
             <p className="hub-stage-lead">
-              Активные — идущие драфты. Архив — завершённые: карта, выбор и лог.
+              Только завершённые драфты. Карта, выбор и лог доступны всем. Активные — только в админке.
             </p>
           </header>
-
-          <div className="milty-page-tabs" role="tablist" aria-label="Разделы milty">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                className={`milty-page-tab${tab === t.id ? ' is-active' : ''}`}
-                onClick={() => setTab(t.id)}
-              >
-                {t.label}
-                <span className="milty-history__tab-count">
-                  {t.id === 'active' ? active.length : archive.length}
-                </span>
-              </button>
-            ))}
-          </div>
 
           {status === 'loading' ? (
             <p className="hub-stage-msg">Загрузка…</p>
           ) : status === 'error' ? (
-            <p className="hub-stage-msg is-error">Не удалось загрузить список.</p>
+            <p className="hub-stage-msg is-error">Не удалось загрузить архив.</p>
           ) : entries.length === 0 ? (
             <p className="hub-stage-msg">
-              {tab === 'active'
-                ? 'Нет активных драфтов.'
-                : 'Архив пуст. Здесь появятся завершённые драфты.'}
+              Архив пуст. Здесь появятся завершённые драфты.
             </p>
           ) : (
             <ul className="milty-history__list">
@@ -141,9 +110,7 @@ export function MiltyHistoryPage() {
                           {names ? ` · ${names}` : ''}
                         </span>
                       </span>
-                      <span className={`milty-history__badge${entry.done ? ' is-done' : ''}`}>
-                        {entry.done ? 'Завершён' : 'Идёт'}
-                      </span>
+                      <span className="milty-history__badge is-done">Завершён</span>
                     </button>
                   </li>
                 );

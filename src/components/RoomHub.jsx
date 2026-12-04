@@ -38,8 +38,18 @@ function miltySessionKey(id) {
 function saveMiltyJoinSession(id, patch) {
   try {
     const key = miltySessionKey(id);
-    const prev = JSON.parse(sessionStorage.getItem(key) || 'null') || {};
-    sessionStorage.setItem(key, JSON.stringify({ ...prev, ...patch }));
+    let prev = {};
+    try {
+      prev = JSON.parse(localStorage.getItem(key) || sessionStorage.getItem(key) || 'null') || {};
+    } catch {
+      prev = {};
+    }
+    localStorage.setItem(key, JSON.stringify({ ...prev, ...patch }));
+    try {
+      sessionStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
   } catch {
     /* private mode */
   }

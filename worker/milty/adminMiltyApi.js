@@ -1,6 +1,7 @@
 import { adminPinMatches } from '../jsonbin.js';
 import { clientKey } from '../secureCompare.js';
 import { consumeRateLimitEnv } from '../rateLimit/RateLimitGate.js';
+import { buildAdminMiltySnapshot } from './adminMiltySnapshot.js';
 import { deleteMiltyArchive, listMiltyArchive } from './miltyArchive.js';
 import {
   memoryMiltyAdminSnapshot,
@@ -69,20 +70,81 @@ async function liveHostSecret(env, id) {
   return memoryMiltyHostSecret(key);
 }
 
+async function fetchDoJson(stub, id, path) {
+  const res = await stub.fetch(new Request(`https://milty.internal/${id}${path}`, {
+    method: 'GET',
+  }));
+  const data = await res.json().catch(() => ({}));
+  return { res, data };
+}
+
+/**
+ * Live admin card for a milty draft.
+ * Prefer /admin-snapshot (SSE/TTL). Fall back to /snapshot so older DO code
+ * or a missed deploy does not mark a live draft as expired.
+ */
 async function fetchLiveAdminSnapshot(env, id) {
   const key = String(id || '').toUpperCase();
   if (!key) return null;
   if (hasDo(env)) {
     const stub = env.MILTY_DRAFTS.get(env.MILTY_DRAFTS.idFromName(key));
-    const res = await stub.fetch(new Request(`https://milty.internal/${key}/admin-snapshot`, {
-      method: 'GET',
-    }));
-    if (res.status === 404) return null;
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data?.draft) return null;
-    return data.draft;
+
+    const rich = await fetchDoJson(stub, key, '/admin-snapshot');
+    if (rich.res.ok && rich.data?.draft) return rich.data.draft;
+
+    const plain = await fetchDoJson(stub, key, '/snapshot');
+    if (plain.res.status === 404) return null;
+    if (!plain.res.ok || !plain.data?.draft) return null;
+    return buildAdminMiltySnapshot(plain.data.draft, {
+      sseCount: 0,
+      expiresAtMs: null,
+      lastActivityAtMs: plain.data.draft.createdAt || Date.now(),
+    });
   }
   return memoryMiltyAdminSnapshot(key);
+}
+
+/** Archive row shown in Active when the DO is briefly unreachable. */
+function activeFromArchiveRow(row) {
+  const id = String(row.id || '').toUpperCase();
+  const names = Array.isArray(row.playerNames) ? row.playerNames : [];
+  return {
+    id,
+    live: false,
+    liveUnreachable: true,
+    done: false,
+    gameName: row.gameName || '',
+    playerNames: names,
+    createdAt: null,
+    lastActivityAt: typeof row.updatedAt === 'number'
+      ? new Date(row.updatedAt).toISOString()
+      : null,
+    expiresAt: null,
+    startedAt: row.startedAt ?? row.updatedAt ?? null,
+    updatedAt: row.updatedAt ?? Date.now(),
+    playersTotal: row.playersTotal ?? names.length,
+    claimedCount: row.claimedCount ?? 0,
+    sseCount: 0,
+    seats: names.map((name, i) => ({
+      id: `name-${i}`,
+      name,
+      claimed: false,
+      faction: null,
+      slice: null,
+      position: null,
+    })),
+    progress: { done: false, pickDone: 0, pickTotal: 0, currentPlayerId: null, currentPlayerName: null },
+    health: {
+      seq: 0,
+      idleSec: null,
+      uptimeSec: null,
+      expiresInSec: null,
+      warnings: ['unreachable'],
+      loadHint: { sseCount: 0, uptimeSec: null, idleSec: null },
+    },
+    events: [],
+    attention: 'problem',
+  };
 }
 
 function activityMs(row) {
@@ -202,8 +264,11 @@ export async function handleAdminMiltyApi(request, env) {
           }
         } catch (err) {
           console.error('[admin-milty-live]', id, err);
+          // Transient DO error — keep in Active, do not label as expired.
+          active.push(activeFromArchiveRow(row));
+          return;
         }
-        // Archive says in-progress but live DO is gone (TTL) — keep in archive as expired.
+        // Truly gone (404): archive as expired leftover.
         archive.push({ ...row, liveExpired: true });
       }));
 

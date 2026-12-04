@@ -144,6 +144,7 @@ function healthBadges(health) {
       'expires-soon': 'скоро истечёт',
       idle: 'долгий idle',
       'no-sse': 'нет SSE',
+      unreachable: 'DO недоступен',
     };
     out.push({ key: `w-${w}`, text: map[w] || w, tone: 'is-warn' });
   }
@@ -819,8 +820,8 @@ export function AdminRoomsPage({ onBack }) {
                                 <span className="admin-rooms-code">{draft.id}</span>
                               </button>
                               <span className="admin-rooms-badge">Milty</span>
-                              <span className={`admin-rooms-badge ${draft.done ? 'is-on' : ''}`}>
-                                {draft.done ? 'Завершён' : 'Идёт'}
+                              <span className={`admin-rooms-badge ${draft.done ? 'is-on' : draft.liveUnreachable ? 'is-warn' : ''}`}>
+                                {draft.done ? 'Завершён' : draft.liveUnreachable ? 'Офлайн' : 'Идёт'}
                               </span>
                               <span className="admin-rooms-badge">
                                 SSE {draft.sseCount ?? 0}
