@@ -251,7 +251,8 @@ export function MiltyCreatePage({
         /* ignore */
       }
       // Admin secret stays in localStorage on this device — never put it in the shareable URL.
-      navigate(`/milty/${result.id}`);
+      // replace: swipe-back must not dump the host onto /milty create over the draft.
+      navigate(`/milty/${result.id}`, { replace: true });
     } catch (err) {
       const code = String(err?.message || err);
       setError(createSecretErrorMessage(code) || code);

@@ -290,7 +290,7 @@ export function RoomHub({
   const openMiltyFromCode = () => {
     const id = miltyPreview?.id || typedCode;
     if (!id) return;
-    navigate(`/milty/${encodeURIComponent(id)}`);
+    navigate(`/milty/${encodeURIComponent(id)}`, { replace: true });
   };
 
   const joinMiltySeat = async (seatPlayerId) => {
@@ -304,7 +304,7 @@ export function RoomHub({
         playerId: res.playerId,
         secret: res.secret,
       });
-      navigate(`/milty/${encodeURIComponent(draftId)}`);
+      navigate(`/milty/${encodeURIComponent(draftId)}`, { replace: true });
     } catch (err) {
       const code = String(err?.message || err);
       if (code === 'already-claimed') {

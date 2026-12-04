@@ -672,7 +672,14 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
             >
               История драфтов
             </button>
-            <button type="button" className="milty-draft-tool" onClick={() => navigate('/milty')}>
+            <button
+              type="button"
+              className="milty-draft-tool"
+              onClick={() => {
+                clearLastStandaloneRoute();
+                navigate('/milty');
+              }}
+            >
               Создать новый
             </button>
           </div>

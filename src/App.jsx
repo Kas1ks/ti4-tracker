@@ -86,27 +86,20 @@ function App() {
     miltyLiveDraft,
   } = useSyncedGame();
 
-  // Solo Milty uses /milty/:id + ti4_milty_* — not ti4_room_session.
-  // PWA start_url is "/" (boot also rewrites via restoreLastStandaloneRouteOnBoot).
-  // Only a live party room clears the milty path — "connecting" from stale
-  // wasLive/share/anchor used to wipe it and dump kill-reopen on the hub.
+  // Solo milty only (/milty/:id + ti4_milty_*) — not party rooms.
+  // PWA start_url is "/"; boot also rewrites via restoreLastStandaloneRouteOnBoot.
+  // Swipe-back often lands on "/" or "/milty" create — bounce back to the draft
+  // until the user explicitly hits Назад (clears ti4_last_standalone_route).
   useEffect(() => {
     if (roomStatus === 'live' && room?.roomId) {
       clearLastStandaloneRoute();
       return;
     }
-    if (location.pathname !== '/') return;
     const last = loadLastStandaloneRoute();
     if (!last || last === location.pathname) return;
+    const path = location.pathname;
+    if (path !== '/' && path !== '/milty') return;
     navigate(last, { replace: true });
-  }, [location.pathname, navigate, room?.roomId, roomStatus]);
-
-  // Live party UI lives at "/". Swipe-back must not surface /milty|/guide from
-  // earlier hub navigations — that looks like being kicked out of the room.
-  useEffect(() => {
-    if (!(roomStatus === 'live' && room?.roomId)) return;
-    if (!isStandalonePath(location.pathname)) return;
-    navigate('/', { replace: true });
   }, [location.pathname, navigate, room?.roomId, roomStatus]);
 
   const [soloSetup, setSoloSetup] = useState(false);
@@ -724,12 +717,12 @@ function App() {
   const handleCreateWithMilty = async () => {
     const createSecret = await unlockAsHost({ title: 'Создать партию с Milty', forcePrompt: true });
     if (!createSecret) return;
-    // replace: keep history short so swipe-back after the room starts cannot
-    // reopen the create page over a live party session.
+    clearLastStandaloneRoute();
     navigate('/milty', { replace: true, state: { party: true, createSecret } });
   };
 
   const handleOpenMilty = () => {
+    clearLastStandaloneRoute();
     navigate('/milty');
   };
 
