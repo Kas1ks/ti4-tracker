@@ -16,6 +16,7 @@ export const WAS_LIVE_ROOM_KEY = 'ti4_was_live_room';
  *   seq?: number,
  *   miltySecret?: string | null,
  *   miltyAdminSecret?: string | null,
+ *   seatSecret?: string | null,
  *   phase?: string | null,
  *   milty?: { draftId?: string, status?: string } | null,
  * }} RoomSession
@@ -55,6 +56,7 @@ export function loadRoomSession() {
       seq: typeof data.seq === 'number' ? data.seq : 0,
       miltySecret: data.miltySecret || null,
       miltyAdminSecret: data.miltyAdminSecret || null,
+      seatSecret: data.seatSecret || null,
       phase: data.phase || null,
       milty: compactMilty(data.milty),
     };
@@ -79,6 +81,7 @@ export function saveRoomSession(session) {
       seq: typeof session.seq === 'number' ? session.seq : 0,
       miltySecret: session.miltySecret || null,
       miltyAdminSecret: session.miltyAdminSecret || null,
+      seatSecret: session.seatSecret || null,
       phase: session.phase || null,
       milty: compactMilty(session.milty),
     }));

@@ -9,6 +9,7 @@ import {
   loadRoomSession,
   loadRoomShare,
   loadWasLiveRoom,
+  markWasLiveRoom,
   requestRoomStoragePersist,
   saveRoomSession,
   saveRoomShare,
@@ -27,6 +28,11 @@ import {
 } from './roomApi';
 import { loadSeatSecret, saveSeatSecret, clearSeatSecret } from './seatSecrets';
 import { isSeatClaimed, isSeatHeld } from './seatClaim';
+import {
+  clearPlayerAnchor,
+  loadPlayerAnchor,
+  savePlayerAnchor,
+} from './playerAnchor';
 import { listRecentRooms, rememberRecentRoom } from './recentRooms';
 import {
   popUndoSnapshot,
@@ -91,13 +97,19 @@ function loadInitialSyncedGame() {
 function loadHydratedRoom() {
   const saved = loadRoomSession();
   if (!saved?.roomId) return null;
+  const seatSecret = saved.seatSecret
+    || loadSeatSecret(saved.roomId, saved.seatPlayerId)
+    || null;
+  if (seatSecret && saved.seatPlayerId != null) {
+    saveSeatSecret(saved.roomId, saved.seatPlayerId, seatSecret);
+  }
   return {
     roomId: saved.roomId,
     hostKey: saved.hostKey,
     sessionToken: saved.sessionToken,
     role: saved.role || ROLES.VIEWER,
     seatPlayerId: saved.seatPlayerId ?? null,
-    seatSecret: loadSeatSecret(saved.roomId, saved.seatPlayerId),
+    seatSecret,
     seq: saved.seq || 0,
     claimedSeats: [],
     milty: saved.milty || null,
@@ -108,6 +120,29 @@ function loadHydratedRoom() {
   };
 }
 
+function persistPlayerAnchorFromRoom(live) {
+  if (!live?.roomId || !live.sessionToken) return;
+  if (live.role === ROLES.ADMIN || live.hostKey) return;
+  const seatSecret = live.seatSecret
+    || (live.seatPlayerId != null ? loadSeatSecret(live.roomId, live.seatPlayerId) : null)
+    || null;
+  if (seatSecret && live.seatPlayerId != null) {
+    saveSeatSecret(live.roomId, live.seatPlayerId, seatSecret);
+  }
+  // Milty may never show a seat code — sessionToken is what reopen needs.
+  savePlayerAnchor({
+    roomId: live.roomId,
+    sessionToken: live.sessionToken,
+    role: live.role || ROLES.PLAYER,
+    seatPlayerId: live.seatPlayerId ?? null,
+    seatSecret,
+    miltySecret: live.miltySecret || null,
+    phase: live.phase || null,
+    milty: live.milty || null,
+    seq: typeof live.seq === 'number' ? live.seq : 0,
+  });
+}
+
 export function useSyncedGame() {
   const [game, setGame] = useReducer(syncedReducer, null, loadInitialSyncedGame);
   const [room, setRoom] = useState(loadHydratedRoom);
@@ -115,7 +150,9 @@ export function useSyncedGame() {
   // Background snapshot only refreshes state; it must not bounce through hub.
   const [roomStatus, setRoomStatus] = useState(() => {
     if (loadRoomSession()?.roomId) return 'live';
-    if (loadWasLiveRoom() || loadRoomShare()?.roomId) return 'connecting';
+    if (loadWasLiveRoom() || loadRoomShare()?.roomId || loadPlayerAnchor()?.roomId) {
+      return 'connecting';
+    }
     return 'solo';
   });
   /** Wi‑Fi codes while a live session exists (cleared when the room dies). */
@@ -214,7 +251,11 @@ export function useSyncedGame() {
       try {
         const live = roomRef.current;
         if (live?.roomId) {
-          saveRoomSession(live);
+          const seatSecret = live.seatSecret
+            || loadSeatSecret(live.roomId, live.seatPlayerId)
+            || null;
+          saveRoomSession({ ...live, seatSecret });
+          persistPlayerAnchorFromRoom({ ...live, seatSecret });
           if (live.hostKey || live.role === ROLES.ADMIN || live.role === 'admin') {
             saveRoomShare({
               roomId: live.roomId,
@@ -252,7 +293,14 @@ export function useSyncedGame() {
   useEffect(() => {
     roomRef.current = room;
     if (room?.roomId) {
-      saveRoomSession(room);
+      const seatSecret = room.seatSecret
+        || loadSeatSecret(room.roomId, room.seatPlayerId)
+        || null;
+      if (seatSecret && room.seatPlayerId != null) {
+        saveSeatSecret(room.roomId, room.seatPlayerId, seatSecret);
+      }
+      saveRoomSession({ ...room, seatSecret });
+      persistPlayerAnchorFromRoom({ ...room, seatSecret });
       // Persist share codes whenever we know them (host key especially).
       if (room.hostKey || room.role === ROLES.ADMIN || room.role === 'admin') {
         const share = {
@@ -467,9 +515,10 @@ export function useSyncedGame() {
             savedRole === ROLES.PLAYER
             && saved.seatPlayerId != null
             && Array.isArray(next?.claimedSeats)
-            && !isSeatClaimed(saved.seatPlayerId, next.claimedSeats)
+            && !isSeatHeld(saved.seatPlayerId, next.claimedSeats, next?.securedSeats)
           ) {
             clearSeatSecret(saved.roomId, saved.seatPlayerId);
+            clearPlayerAnchor();
             rememberRecentRoom({
               roomId: saved.roomId,
               role: null,
@@ -563,7 +612,37 @@ export function useSyncedGame() {
     };
 
     (async () => {
-      const saved = loadRoomSession();
+      let saved = loadRoomSession();
+      // PWA kill can drop ti4_room_session while the player anchor (sessionToken
+      // + milty fields) remains — milty has no user-facing seat code to reclaim.
+      if (!saved?.roomId) {
+        const anchor = loadPlayerAnchor();
+        if (anchor?.roomId && anchor.sessionToken) {
+          saved = {
+            roomId: anchor.roomId,
+            hostKey: null,
+            sessionToken: anchor.sessionToken,
+            role: anchor.role || ROLES.PLAYER,
+            seatPlayerId: anchor.seatPlayerId ?? null,
+            seq: anchor.seq || 0,
+            miltySecret: anchor.miltySecret || null,
+            miltyAdminSecret: null,
+            seatSecret: anchor.seatSecret || null,
+            phase: anchor.phase || null,
+            milty: anchor.milty || null,
+          };
+          saveRoomSession(saved);
+          if (anchor.seatSecret && anchor.seatPlayerId != null) {
+            saveSeatSecret(anchor.roomId, anchor.seatPlayerId, anchor.seatSecret);
+          }
+          rememberRecentRoom({
+            roomId: anchor.roomId,
+            role: saved.role,
+            seatPlayerId: saved.seatPlayerId,
+          });
+          markWasLiveRoom(anchor.roomId);
+        }
+      }
       if (saved?.roomId) {
         await restoreFromSaved(saved);
         return;
@@ -589,6 +668,7 @@ export function useSyncedGame() {
       if (clearSeat && current?.roomId && current.seatPlayerId != null) {
         // Drop saved seat code so a host kick cannot silent-rejoin without typing it.
         clearSeatSecret(current.roomId, current.seatPlayerId);
+        clearPlayerAnchor();
         rememberRecentRoom({
           roomId: current.roomId,
           role: null,
@@ -629,7 +709,7 @@ export function useSyncedGame() {
         const seatDropped = current?.role === ROLES.PLAYER
           && current.seatPlayerId != null
           && Array.isArray(msg.claimedSeats)
-          && !isSeatClaimed(current.seatPlayerId, msg.claimedSeats);
+          && !isSeatHeld(current.seatPlayerId, msg.claimedSeats, msg.securedSeats);
         if (kicked || seatDropped) {
           clearGameState();
           ejectStaleSession(
@@ -662,7 +742,7 @@ export function useSyncedGame() {
         const seatUnclaimed = current?.role === ROLES.PLAYER
           && current.seatPlayerId != null
           && Array.isArray(msg.claimedSeats)
-          && !isSeatClaimed(current.seatPlayerId, msg.claimedSeats);
+          && !isSeatHeld(current.seatPlayerId, msg.claimedSeats, msg.securedSeats);
         if (seatUnclaimed
           || (msg.revokedSessionToken && current?.sessionToken === msg.revokedSessionToken
             && current?.role === ROLES.PLAYER)) {
@@ -773,9 +853,10 @@ export function useSyncedGame() {
         current.role === ROLES.PLAYER
         && current.seatPlayerId != null
         && Array.isArray(snap?.claimedSeats)
-        && !isSeatClaimed(current.seatPlayerId, snap.claimedSeats)
+        && !isSeatHeld(current.seatPlayerId, snap.claimedSeats, snap?.securedSeats)
       ) {
         clearSeatSecret(current.roomId, current.seatPlayerId);
+        clearPlayerAnchor();
         rememberRecentRoom({
           roomId: current.roomId,
           role: null,

@@ -49,10 +49,30 @@ describe('roomSession', () => {
       seq: 4,
       miltySecret: null,
       miltyAdminSecret: null,
+      seatSecret: null,
       phase: 'milty',
       milty: { draftId: 'ABC123', status: 'drafting' },
     });
     expect(localStorage.getItem(ROOM_SESSION_KEY)).toBeTruthy();
+  });
+
+  it('persists player seatSecret inside the session blob', () => {
+    saveRoomSession({
+      roomId: 'ply001',
+      hostKey: null,
+      sessionToken: 'tok',
+      role: 'player',
+      seatPlayerId: 2,
+      seatSecret: 'abcd1234',
+      phase: 'milty',
+      milty: { draftId: 'draft1', status: 'drafting' },
+    });
+    expect(loadRoomSession()).toMatchObject({
+      roomId: 'PLY001',
+      role: 'player',
+      seatPlayerId: 2,
+      seatSecret: 'abcd1234',
+    });
   });
 
   it('clears on leave', () => {
