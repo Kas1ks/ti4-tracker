@@ -16,6 +16,10 @@ registerSW({
     // Kick SW activation — Chrome often fires beforeinstallprompt only after control.
     registration?.update?.().catch(() => {});
   },
+  // PWA often keeps a stale precache; force one reload when a new build is ready.
+  onNeedRefresh() {
+    window.location.reload();
+  },
 });
 
 // Browsers cache favicons aggressively — force the tab icon once per load.

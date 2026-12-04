@@ -200,6 +200,7 @@ export function useSyncedGame() {
   }, [game]);
 
   // Flush latest state on leave / unmount so debounced writes are not lost.
+  // PWA kill often skips React effects — must sync room session here too.
   useEffect(() => {
     const flush = () => {
       try {
@@ -207,10 +208,27 @@ export function useSyncedGame() {
       } catch {
         /* ignore quota / private-mode failures */
       }
+      try {
+        const live = roomRef.current;
+        if (live?.roomId) {
+          saveRoomSession(live);
+          if (live.hostKey || live.role === ROLES.ADMIN || live.role === 'admin') {
+            saveRoomShare({
+              roomId: live.roomId,
+              hostKey: live.hostKey || null,
+              role: live.role || ROLES.ADMIN,
+            });
+          }
+        }
+      } catch {
+        /* ignore quota / private-mode failures */
+      }
     };
     window.addEventListener('pagehide', flush);
+    window.addEventListener('freeze', flush);
     return () => {
       window.removeEventListener('pagehide', flush);
+      window.removeEventListener('freeze', flush);
       flush();
     };
   }, []);
@@ -1157,42 +1175,55 @@ export function useSyncedGame() {
 
   const leaveRoom = useCallback(async () => {
     const current = roomRef.current;
+    const inMiltyLobby = current?.phase === 'milty'
+      || current?.milty?.status === 'drafting';
 
-    // Host leave ends the party so the hub drops the room.
-    if (current?.roomId && (current.role === ROLES.ADMIN || current.hostKey)) {
+    // Host "Выйти" during milty must NOT kill the party — PWA reopen / rejoin
+    // needs the room alive. Only end the table game on host leave after setup.
+    let endedParty = false;
+    if (
+      current?.roomId
+      && (current.role === ROLES.ADMIN || current.hostKey)
+      && !inMiltyLobby
+    ) {
       try {
         await postRoomAction(current.roomId, { type: 'RESET_GAME' }, {
           sessionToken: current.sessionToken,
           hostKey: current.hostKey,
         });
+        endedParty = true;
       } catch (err) {
         console.error('[room] end party on host leave failed', err);
       }
-    } else if (
-      // Leaving the UI must NOT free the seat — PWA close / "Выйти" / back to hub
-      // should keep the claim so the same device can restore. Host kicks to free.
-      current?.roomId
-      && current.role === ROLES.PLAYER
-      && current.seatPlayerId != null
-    ) {
+    }
+
+    // Keep seat/host codes for silent reclaim after PWA restart.
+    if (current?.roomId && !endedParty) {
       rememberRecentRoom({
         roomId: current.roomId,
-        role: ROLES.PLAYER,
-        seatPlayerId: current.seatPlayerId,
+        role: current.role || null,
+        seatPlayerId: current.seatPlayerId ?? null,
       });
-      // Keep seat secret in localStorage for silent reclaim after PWA restart.
+      if (current.hostKey) {
+        saveRoomShare({
+          roomId: current.roomId,
+          hostKey: current.hostKey,
+          role: current.role || ROLES.ADMIN,
+        });
+      }
     }
 
     sessionGenRef.current += 1;
     roomRef.current = null;
+    // Drop live session token; keep share / wasLive / seat secrets unless party ended.
     clearRoomSession();
-    clearRoomShare();
-    clearWasLiveRoom();
+    if (endedParty || !current?.hostKey) clearRoomShare();
+    if (endedParty) clearWasLiveRoom();
     clearGameState();
     clearSoloUndo();
     setGame({ type: 'RESET_GAME' });
     setRoom(null);
-    setRoomShare(null);
+    if (endedParty || !current?.hostKey) setRoomShare(null);
     setMiltyLiveDraft(null);
     setRoomStatus('solo');
     setRoomError(null);
