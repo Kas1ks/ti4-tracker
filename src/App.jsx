@@ -200,16 +200,19 @@ function App() {
   const miltyDrafting = !roomBooting && hasRoomSession && (
     room?.phase === 'milty' || room?.milty?.status === 'drafting'
   );
+  const miltyDraftReady = miltyDrafting && !!room?.milty?.draftId;
+  // Session says milty, but draftId not hydrated yet — keep boot UI, never hub.
+  const miltyDraftBooting = miltyDrafting && !room?.milty?.draftId;
   const canSetup = perms?.can('setup') !== false;
   const showHub = !isGameActive && !soloSetup && !hasRoomSession;
-  const showMiltyPhase = !isGameActive && miltyDrafting;
+  const showMiltyPhase = !isGameActive && miltyDraftReady;
   const fallPhase = game.fallDraft?.phase;
   const fallDrafting = !isGameActive && !roomBooting && hasRoomSession
     && !!fallPhase && fallPhase !== 'table';
   const showFallPhase = fallDrafting;
-  const showAdminSetup = !isGameActive && !roomBooting && canSetup && (soloSetup || hasRoomSession) && !miltyDrafting && !fallDrafting;
-  const showGuestLobby = !isGameActive && !roomBooting && !canSetup && hasRoomSession && !miltyDrafting && !fallDrafting;
-  const showRoomBoot = roomBooting;
+  const showAdminSetup = !isGameActive && !roomBooting && !miltyDraftBooting && canSetup && (soloSetup || hasRoomSession) && !miltyDrafting && !fallDrafting;
+  const showGuestLobby = !isGameActive && !roomBooting && !miltyDraftBooting && !canSetup && hasRoomSession && !miltyDrafting && !fallDrafting;
+  const showRoomBoot = roomBooting || miltyDraftBooting;
   const showActiveGame = isGameActive && !roomBooting;
   const isPlayerClient = perms?.role === ROLES.PLAYER;
   const isViewerClient = perms?.role === ROLES.VIEWER;

@@ -164,3 +164,17 @@ export function clearRoomShare() {
     /* ignore */
   }
 }
+
+/**
+ * Ask Chrome/Android not to evict this origin's storage when the PWA process dies.
+ * Without this, kill-from-recents can wipe localStorage → hub on next cold start.
+ */
+export function requestRoomStoragePersist() {
+  try {
+    const persist = navigator?.storage?.persist;
+    if (typeof persist !== 'function') return;
+    Promise.resolve(persist.call(navigator.storage)).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}

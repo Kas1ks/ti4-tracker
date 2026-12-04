@@ -9,6 +9,7 @@ import {
   loadRoomSession,
   loadRoomShare,
   loadWasLiveRoom,
+  requestRoomStoragePersist,
   saveRoomSession,
   saveRoomShare,
 } from './roomSession';
@@ -200,7 +201,8 @@ export function useSyncedGame() {
   }, [game]);
 
   // Flush latest state on leave / unmount so debounced writes are not lost.
-  // PWA kill often skips React effects — must sync room session here too.
+  // PWA process kill often skips React unmount and sometimes pagehide —
+  // visibility hidden is the reliable signal after "свернуть", before swipe-kill.
   useEffect(() => {
     const flush = () => {
       try {
@@ -224,14 +226,27 @@ export function useSyncedGame() {
         /* ignore quota / private-mode failures */
       }
     };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
     window.addEventListener('pagehide', flush);
     window.addEventListener('freeze', flush);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('pagehide', flush);
       window.removeEventListener('freeze', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
       flush();
     };
   }, []);
+
+  // Ask Chrome/Android not to evict localStorage when the PWA process dies.
+  // Active games can still look "restored" from ti4_game; milty cannot.
+  useEffect(() => {
+    if (!room?.roomId) return undefined;
+    requestRoomStoragePersist();
+    return undefined;
+  }, [room?.roomId]);
 
   useEffect(() => {
     roomRef.current = room;
@@ -1211,12 +1226,15 @@ export function useSyncedGame() {
           role: current.role || ROLES.ADMIN,
         });
       }
+      // Soft leave (milty lobby): keep ti4_room_session so process-kill reopen
+      // can hydrate milty. Active games can still rebuild UI from ti4_game alone.
+      saveRoomSession(current);
     }
 
     sessionGenRef.current += 1;
     roomRef.current = null;
-    // Drop live session token; keep share / wasLive / seat secrets unless party ended.
-    clearRoomSession();
+    // Hard end drops the local party copy; soft leave keeps session for reopen.
+    if (endedParty) clearRoomSession();
     if (endedParty || !current?.hostKey) clearRoomShare();
     if (endedParty) clearWasLiveRoom();
     clearGameState();
