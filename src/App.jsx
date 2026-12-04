@@ -87,10 +87,11 @@ function App() {
   } = useSyncedGame();
 
   // Solo Milty uses /milty/:id + ti4_milty_* — not ti4_room_session.
-  // PWA start_url is "/", so reopen after kill must bounce back to the draft.
-  // Active party rooms win: never steal reopen away from ti4_room_session.
+  // PWA start_url is "/" (boot also rewrites via restoreLastStandaloneRouteOnBoot).
+  // Only a live party room clears the milty path — "connecting" from stale
+  // wasLive/share/anchor used to wipe it and dump kill-reopen on the hub.
   useEffect(() => {
-    if (room?.roomId || roomStatus === 'live' || roomStatus === 'connecting') {
+    if (roomStatus === 'live' && room?.roomId) {
       clearLastStandaloneRoute();
       return;
     }

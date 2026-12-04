@@ -1,8 +1,10 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { ROOM_SESSION_KEY } from './roomSession.js';
 import {
   clearLastStandaloneRoute,
   isSoloMiltyDraftPath,
   loadLastStandaloneRoute,
+  restoreLastStandaloneRouteOnBoot,
   saveLastStandaloneRoute,
 } from './lastStandaloneRoute.js';
 
@@ -33,5 +35,31 @@ describe('lastStandaloneRoute', () => {
     expect(loadLastStandaloneRoute()).toBeNull();
     saveLastStandaloneRoute('/');
     expect(loadLastStandaloneRoute()).toBeNull();
+  });
+});
+
+describe('restoreLastStandaloneRouteOnBoot', () => {
+  function installWindow({ pathname = '/', replaceState = vi.fn() } = {}) {
+    const replace = replaceState;
+    globalThis.window = {
+      location: { pathname },
+      history: { state: null, replaceState: replace },
+    };
+    return replace;
+  }
+
+  it('rewrites / to last milty when no party session', () => {
+    saveLastStandaloneRoute('/milty/zz99aa');
+    const replaceState = installWindow({ pathname: '/' });
+    expect(restoreLastStandaloneRouteOnBoot()).toBe(true);
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/milty/zz99aa');
+  });
+
+  it('does not steal reopen from a party room session', () => {
+    saveLastStandaloneRoute('/milty/zz99aa');
+    localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify({ roomId: 'ROOM01' }));
+    const replaceState = installWindow({ pathname: '/' });
+    expect(restoreLastStandaloneRouteOnBoot()).toBe(false);
+    expect(replaceState).not.toHaveBeenCalled();
   });
 });

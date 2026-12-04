@@ -8,7 +8,12 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App';
+import { restoreLastStandaloneRouteOnBoot } from './sync/lastStandaloneRoute';
 import './styles.css';
+
+// PWA start_url is always "/". Rewrite to last solo milty before React mounts
+// so stale room "connecting" flags cannot race-clear the path first.
+restoreLastStandaloneRouteOnBoot();
 
 registerSW({
   immediate: true,
