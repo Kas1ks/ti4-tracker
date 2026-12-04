@@ -26,6 +26,7 @@ import {
   subscribeRoom,
 } from './roomApi';
 import { loadSeatSecret, saveSeatSecret, clearSeatSecret } from './seatSecrets';
+import { isSeatClaimed, isSeatHeld } from './seatClaim';
 import { listRecentRooms, rememberRecentRoom } from './recentRooms';
 import {
   popUndoSnapshot,
@@ -361,6 +362,17 @@ export function useSyncedGame() {
     const reclaimPlayerSeat = async (roomId, seatPlayerId) => {
       const secret = loadSeatSecret(roomId, seatPlayerId);
       if (!secret || seatPlayerId == null) return null;
+      // Host kick clears claim+secret on the server. Never silent-grab that free
+      // seat with a stale local code — that left a ghost "player" on an empty seat.
+      try {
+        const snap = await fetchRoomSnapshot(roomId);
+        if (!isSeatHeld(seatPlayerId, snap?.claimedSeats, snap?.securedSeats)) {
+          clearSeatSecret(roomId, seatPlayerId);
+          return null;
+        }
+      } catch {
+        /* join below still enforces seat-secret when the seat is held */
+      }
       const joined = await joinRoom(roomId, {
         role: ROLES.PLAYER,
         seatPlayerId,
@@ -446,6 +458,24 @@ export function useSyncedGame() {
           // Only a confirmed ended party drops the local session.
           if (next?.partyEnded) {
             wipeGoneRoom('Комната недоступна: party-ended');
+            return;
+          }
+          // Host kick / seat release: player session must die — do not keep a
+          // ghost client on an empty seat after process kill or missed SSE.
+          const savedRole = saved.role || ROLES.VIEWER;
+          if (
+            savedRole === ROLES.PLAYER
+            && saved.seatPlayerId != null
+            && Array.isArray(next?.claimedSeats)
+            && !isSeatClaimed(saved.seatPlayerId, next.claimedSeats)
+          ) {
+            clearSeatSecret(saved.roomId, saved.seatPlayerId);
+            rememberRecentRoom({
+              roomId: saved.roomId,
+              role: null,
+              seatPlayerId: null,
+            });
+            wipeGoneRoom('Хост освободил ваше место. Войдите снова по коду комнаты.');
             return;
           }
           if (!isUsableSnapshot(next)) continue;
@@ -596,15 +626,19 @@ export function useSyncedGame() {
           return;
         }
         const kicked = current?.role === ROLES.PLAYER && revoked;
-        if (kicked) {
+        const seatDropped = current?.role === ROLES.PLAYER
+          && current.seatPlayerId != null
+          && Array.isArray(msg.claimedSeats)
+          && !isSeatClaimed(current.seatPlayerId, msg.claimedSeats);
+        if (kicked || seatDropped) {
           clearGameState();
           ejectStaleSession(
             msg.seatRemoved
               ? 'Хост удалил ваше место.'
-              : msg.released
+              : (msg.released || seatDropped)
                 ? 'Хост освободил ваше место. Войдите снова по коду комнаты.'
                 : 'Место занято с другого устройства. Войдите снова со своим кодом места.',
-            { clearSeat: !!msg.released || !!msg.seatRemoved },
+            { clearSeat: true },
           );
           return;
         }
@@ -623,8 +657,39 @@ export function useSyncedGame() {
         return;
       }
 
-      if ((msg.type === 'hello' || msg.type === 'state') && msg.state) {
+      if (msg.type === 'hello' || msg.type === 'state') {
         const current = roomRef.current;
+        const seatUnclaimed = current?.role === ROLES.PLAYER
+          && current.seatPlayerId != null
+          && Array.isArray(msg.claimedSeats)
+          && !isSeatClaimed(current.seatPlayerId, msg.claimedSeats);
+        if (seatUnclaimed
+          || (msg.revokedSessionToken && current?.sessionToken === msg.revokedSessionToken
+            && current?.role === ROLES.PLAYER)) {
+          clearGameState();
+          ejectStaleSession(
+            msg.seatRemoved
+              ? 'Хост удалил ваше место.'
+              : 'Хост освободил ваше место. Войдите снова по коду комнаты.',
+            { clearSeat: true },
+          );
+          return;
+        }
+
+        if (!msg.state) {
+          if (msg.milty || msg.phase || msg.claimedSeats) {
+            setRoom((prev) => (prev ? {
+              ...prev,
+              milty: msg.milty ?? prev.milty,
+              phase: msg.phase || prev.phase,
+              claimedSeats: msg.claimedSeats ?? prev.claimedSeats,
+              securedSeats: msg.securedSeats ?? prev.securedSeats,
+              hostOnline: typeof msg.hostOnline === 'boolean' ? msg.hostOnline : prev.hostOnline,
+            } : prev));
+          }
+          return;
+        }
+
         const endedByHost = msg.type === 'state'
           && (msg.roomEnded || msg.action?.type === 'RESET_GAME');
         if (endedByHost && current && current.role !== ROLES.ADMIN) {
@@ -645,15 +710,9 @@ export function useSyncedGame() {
           && current?.role === ROLES.PLAYER
           && current.seatPlayerId != null
           && !msg.state.players.some(p => String(p.id) === String(current.seatPlayerId));
-        if (seatGone
-          || (msg.revokedSessionToken && current?.sessionToken === msg.revokedSessionToken)) {
+        if (seatGone) {
           clearGameState();
-          ejectStaleSession(
-            msg.seatRemoved || seatGone
-              ? 'Хост удалил ваше место.'
-              : 'Сессия места устарела. Войдите снова.',
-            { clearSeat: !!(msg.seatRemoved || seatGone || msg.released) },
-          );
+          ejectStaleSession('Хост удалил ваше место.', { clearSeat: true });
           return;
         }
 
@@ -708,6 +767,33 @@ export function useSyncedGame() {
       if (roomRef.current?.roomId !== current.roomId) return;
       if (snap?.partyEnded) {
         setRoomError('Комната недоступна: party-ended');
+        return;
+      }
+      if (
+        current.role === ROLES.PLAYER
+        && current.seatPlayerId != null
+        && Array.isArray(snap?.claimedSeats)
+        && !isSeatClaimed(current.seatPlayerId, snap.claimedSeats)
+      ) {
+        clearSeatSecret(current.roomId, current.seatPlayerId);
+        rememberRecentRoom({
+          roomId: current.roomId,
+          role: null,
+          seatPlayerId: null,
+        });
+        sessionGenRef.current += 1;
+        roomRef.current = null;
+        clearRoomSession();
+        clearRoomShare();
+        clearWasLiveRoom();
+        clearGameState();
+        clearSoloUndo();
+        setRoom(null);
+        setRoomShare(null);
+        setRoomStatus('solo');
+        setGame({ type: 'RESET_GAME' });
+        setRoomError('Хост освободил ваше место. Войдите снова по коду комнаты.');
+        setSyncLink('idle');
         return;
       }
       // Online milty: state may be null — still refresh milty/phase/seats.
