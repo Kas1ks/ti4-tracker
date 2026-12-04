@@ -300,7 +300,7 @@ export function MiltyCreatePage({
             >
               <span className="hub-extra-card-title">История драфтов</span>
               <span className="hub-extra-card-text">
-                Общий список. Карта, выбор и лог — без кода.
+                Завершённые драфты: карта, выбор и лог — без кода.
               </span>
             </button>
           </div>

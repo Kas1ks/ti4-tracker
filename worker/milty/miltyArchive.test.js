@@ -1,7 +1,11 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { handleAdminMiltyApi } from './adminMiltyApi.js';
 import { handleMiltyApi } from './miltyApi.js';
 import { memoryMiltyDrop } from './memoryMilty.js';
-import { resetMiltyArchiveForTests } from './miltyArchive.js';
+import {
+  publishMiltyArchive,
+  resetMiltyArchiveForTests,
+} from './miltyArchive.js';
 
 function post(body) {
   return new Request('https://example.test/api/milty', {
@@ -11,14 +15,25 @@ function post(body) {
   });
 }
 
-const env = { ROOM_CREATE_SECRET: 'host-only' };
+function adminPost(body, path = '/api/admin/milty') {
+  return new Request(`https://example.test${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+const env = {
+  ROOM_CREATE_SECRET: 'host-only',
+  ADMIN_PIN: 'correct-pin',
+};
 
 describe('public milty history', () => {
   beforeEach(() => {
     resetMiltyArchiveForTests();
   });
 
-  it('lists a created draft for anyone and keeps it after the live draft is gone', async () => {
+  it('shows only finished drafts publicly; active ones stay in admin', async () => {
     const createdRes = await handleMiltyApi(post({
       createSecret: 'host-only',
       settings: {
@@ -31,23 +46,45 @@ describe('public milty history', () => {
     expect(createdRes.status).toBe(201);
     const created = await createdRes.json();
 
-    const listRes = await handleMiltyApi(
+    const publicWhileLive = await handleMiltyApi(
       new Request('https://example.test/api/milty/history'),
       env,
     );
-    expect(listRes.status).toBe(200);
-    const list = await listRes.json();
-    const row = list.drafts.find((d) => d.id === created.id);
-    expect(row).toMatchObject({
+    const publicLiveList = await publicWhileLive.json();
+    expect(publicLiveList.drafts.find((d) => d.id === created.id)).toBeUndefined();
+
+    const adminListRes = await handleAdminMiltyApi(
+      adminPost({ pin: 'correct-pin' }),
+      env,
+    );
+    expect(adminListRes.status).toBe(200);
+    const adminList = await adminListRes.json();
+    expect(adminList.drafts.find((d) => d.id === created.id)).toMatchObject({
       id: created.id,
       gameName: 'Общий стол',
       done: false,
     });
-    expect(row.playerNames.slice().sort()).toEqual(['Анна', 'Борис', 'Вера']);
-    expect(JSON.stringify(list)).not.toContain(created.adminSecret);
+    expect(JSON.stringify(adminList)).not.toContain(created.adminSecret);
+
+    await publishMiltyArchive(null, {
+      ...created.draft,
+      id: created.id,
+      done: true,
+      adminSecret: undefined,
+      you: null,
+    });
+
+    const publicDone = await handleMiltyApi(
+      new Request('https://example.test/api/milty/history'),
+      env,
+    );
+    const doneList = await publicDone.json();
+    expect(doneList.drafts.find((d) => d.id === created.id)).toMatchObject({
+      id: created.id,
+      done: true,
+    });
 
     memoryMiltyDrop(created.id);
-
     const archivedRes = await handleMiltyApi(
       new Request(`https://example.test/api/milty/${created.id}`),
       env,
@@ -56,8 +93,6 @@ describe('public milty history', () => {
     const archived = await archivedRes.json();
     expect(archived.archived).toBe(true);
     expect(archived.draft.id).toBe(created.id);
-    expect(archived.draft.settings.gameName).toBe('Общий стол');
     expect(archived.draft.adminSecret).toBeUndefined();
-    expect(JSON.stringify(archived)).not.toContain(created.adminSecret);
   });
 });

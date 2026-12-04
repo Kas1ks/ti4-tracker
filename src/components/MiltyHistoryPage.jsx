@@ -69,7 +69,7 @@ export function MiltyHistoryPage() {
           <header className="hub-stage-head">
             <h1 className="hub-stage-title">История драфтов</h1>
             <p className="hub-stage-lead">
-              Общий список. Любой может открыть драфт и посмотреть карту, выбор и лог.
+              Завершённые драфты. Карта, выбор и лог доступны всем. Идущие — только в админке.
             </p>
           </header>
 
@@ -79,7 +79,7 @@ export function MiltyHistoryPage() {
             <p className="hub-stage-msg is-error">Не удалось загрузить историю.</p>
           ) : entries.length === 0 ? (
             <p className="hub-stage-msg">
-              Пока пусто. История появится, когда кто-нибудь создаст драфт.
+              Пока пусто. Здесь появятся завершённые драфты.
             </p>
           ) : (
             <ul className="milty-history__list">

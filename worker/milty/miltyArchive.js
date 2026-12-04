@@ -56,8 +56,9 @@ function memoryUpsert(snapshot) {
   }
 }
 
-function memoryList() {
+function memoryList({ doneOnly = false } = {}) {
   return [...memoryDrafts.values()]
+    .filter((row) => (doneOnly ? !!row.done : true))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map(({ snapshot, ...summary }) => summary);
 }
@@ -89,14 +90,15 @@ export async function publishMiltyArchive(env, draftView) {
   memoryUpsert(snapshot);
 }
 
-export async function listMiltyArchive(env) {
+export async function listMiltyArchive(env, { doneOnly = false } = {}) {
   if (env?.MILTY_ARCHIVE) {
-    const res = await archiveFetch(env, '/list', { method: 'GET' });
+    const qs = doneOnly ? '?doneOnly=1' : '';
+    const res = await archiveFetch(env, `/list${qs}`, { method: 'GET' });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error || `milty-archive-list-${res.status}`);
     return data.drafts || [];
   }
-  return memoryList();
+  return memoryList({ doneOnly });
 }
 
 export async function getArchivedMilty(env, id) {
@@ -167,10 +169,19 @@ export class MiltyArchive {
     const method = request.method.toUpperCase();
 
     if (method === 'GET' && path.endsWith('/list')) {
-      const rows = this.sql.exec(
-        `SELECT id, updated_at, started_at, done, game_name, players
-         FROM drafts ORDER BY updated_at DESC LIMIT ?`,
-        MAX_DRAFTS,
+      const doneOnly = url.searchParams.get('doneOnly') === '1';
+      const rows = (
+        doneOnly
+          ? this.sql.exec(
+            `SELECT id, updated_at, started_at, done, game_name, players
+             FROM drafts WHERE done = 1 ORDER BY updated_at DESC LIMIT ?`,
+            MAX_DRAFTS,
+          )
+          : this.sql.exec(
+            `SELECT id, updated_at, started_at, done, game_name, players
+             FROM drafts ORDER BY updated_at DESC LIMIT ?`,
+            MAX_DRAFTS,
+          )
       ).toArray();
       return Response.json({
         ok: true,
