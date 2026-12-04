@@ -7,6 +7,7 @@ import {
   unclaimPlayer,
   undoLastPick,
 } from '../../src/milty/draftEngine.js';
+import { publishMiltyArchive } from './miltyArchive.js';
 
 const TTL_MS = 48 * 60 * 60 * 1000;
 
@@ -28,6 +29,11 @@ export class MiltyDraft {
   async save(draft) {
     await this.ctx.storage.put('draft', draft);
     await this.ctx.storage.setAlarm(Date.now() + TTL_MS);
+    try {
+      await publishMiltyArchive(this.env, publicDraftView(draft));
+    } catch (err) {
+      console.error('[milty-archive]', err);
+    }
   }
 
   async alarm() {
@@ -48,6 +54,12 @@ export class MiltyDraft {
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
     const path = url.pathname;
+
+    if (method === 'POST' && path.endsWith('/purge')) {
+      await this.ctx.storage.deleteAll();
+      this.sseWrites.clear();
+      return Response.json({ ok: true });
+    }
 
     if (method === 'POST' && path.endsWith('/create')) {
       const body = await request.json().catch(() => ({}));

@@ -14,6 +14,7 @@ import {
 import { clampStatsLimit, DEFAULT_STATS_LIMIT } from './stats/statsCore.js';
 import { handleAdminRoomsApi, handleRoomsApi } from './rooms/roomsApi.js';
 import { handleMiltyApi } from './milty/miltyApi.js';
+import { handleAdminMiltyApi } from './milty/adminMiltyApi.js';
 import { assertHostWriteAllowed, issueHostWriteToken } from './rooms/hostWriteToken.js';
 import { readVapidConfig } from './push/sendPush.js';
 import { clientKey } from './secureCompare.js';
@@ -179,6 +180,15 @@ export async function handleApi(request, env) {
     } catch (err) {
       console.error('[admin-rooms]', err);
       return json({ error: 'admin-rooms-error' }, 500);
+    }
+  }
+
+  if (pathname === '/api/admin/milty' || pathname.startsWith('/api/admin/milty/')) {
+    try {
+      return await handleAdminMiltyApi(request, env);
+    } catch (err) {
+      console.error('[admin-milty]', err);
+      return json({ error: 'admin-milty-error' }, 500);
     }
   }
 

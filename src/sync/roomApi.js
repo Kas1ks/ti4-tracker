@@ -260,4 +260,34 @@ export async function adminKickSeat(pin, roomId, seatPlayerId) {
   return res.json();
 }
 
+/** Admin: public milty history list (ADMIN_PIN). */
+export async function fetchAdminMiltyHistory(pin) {
+  const res = await fetch('/api/admin/milty', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin: pin ?? '' }),
+  });
+  if (!res.ok) {
+    const err = new Error(await readError(res));
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
+/** Admin: remove a milty draft from archive and purge the live object. */
+export async function adminDeleteMiltyDraft(pin, draftId) {
+  const res = await fetch(`/api/admin/milty/${encodeURIComponent(draftId)}/delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin: pin ?? '' }),
+  });
+  if (!res.ok) {
+    const err = new Error(await readError(res));
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
 export { LOCAL_ONLY_ACTIONS };

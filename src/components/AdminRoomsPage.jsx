@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   adminCloseRoom,
+  adminDeleteMiltyDraft,
   adminKickSeat,
+  fetchAdminMiltyHistory,
   fetchAdminRooms,
 } from '../sync/roomApi';
+import { clearCloudStats, deleteCloudGame, fetchCloudStats } from '../utils/cloud';
 import { HubCosmosBackdrop } from './HubCosmosBackdrop';
 
 const PIN_KEY = 'ti4_admin_rooms_pin';
@@ -192,10 +195,15 @@ export function AdminRoomsPage({ onBack }) {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState(null);
+  const [section, setSection] = useState('rooms');
+  const [miltyDrafts, setMiltyDrafts] = useState([]);
+  const [miltyQuery, setMiltyQuery] = useState('');
+  const [statsGames, setStatsGames] = useState([]);
+  const [statsQuery, setStatsQuery] = useState('');
 
   const pollDelayRef = useRef(20_000);
 
-  const refresh = useCallback(async (activePin) => {
+  const refreshRooms = useCallback(async (activePin) => {
     const usePin = activePin ?? pin;
     if (!usePin) return { ok: false };
     setLoading(true);
@@ -216,6 +224,8 @@ export function AdminRoomsPage({ onBack }) {
         savePin('');
         setPin('');
         setRooms([]);
+        setMiltyDrafts([]);
+        setStatsGames([]);
         setError('Неверный ADMIN PIN');
         return { ok: false, unauthorized: true };
       }
@@ -231,6 +241,90 @@ export function AdminRoomsPage({ onBack }) {
     }
   }, [pin]);
 
+  const refreshMilty = useCallback(async (activePin) => {
+    const usePin = activePin ?? pin;
+    if (!usePin) return { ok: false };
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchAdminMiltyHistory(usePin);
+      setMiltyDrafts(Array.isArray(data?.drafts) ? data.drafts : []);
+      setBackend(data?.backend || null);
+      setAuthed(true);
+      savePin(usePin);
+      setPin(usePin);
+      return { ok: true };
+    } catch (err) {
+      const code = String(err?.message || err);
+      if (err?.status === 401 || code === 'unauthorized') {
+        setAuthed(false);
+        savePin('');
+        setPin('');
+        setRooms([]);
+        setMiltyDrafts([]);
+        setStatsGames([]);
+        setError('Неверный ADMIN PIN');
+        return { ok: false, unauthorized: true };
+      }
+      if (err?.status === 429 || code === 'rate-limited') {
+        setError('Слишком частые запросы — пауза, PIN сохранён');
+        return { ok: false, rateLimited: true };
+      }
+      setError(code);
+      return { ok: false };
+    } finally {
+      setLoading(false);
+    }
+  }, [pin]);
+
+  const refreshStats = useCallback(async (activePin) => {
+    const usePin = activePin ?? pin;
+    if (!usePin) return { ok: false };
+    setLoading(true);
+    setError(null);
+    try {
+      // Confirm PIN against admin rooms (same secret), then load public stats list.
+      await fetchAdminRooms(usePin);
+      const history = await fetchCloudStats({ limit: 100, maxPages: 20 });
+      setStatsGames(Array.isArray(history) ? history : []);
+      setBackend('stats');
+      setAuthed(true);
+      savePin(usePin);
+      setPin(usePin);
+      return { ok: true };
+    } catch (err) {
+      const code = String(err?.message || err);
+      if (err?.status === 401 || code === 'unauthorized') {
+        setAuthed(false);
+        savePin('');
+        setPin('');
+        setRooms([]);
+        setMiltyDrafts([]);
+        setStatsGames([]);
+        setError('Неверный ADMIN PIN');
+        return { ok: false, unauthorized: true };
+      }
+      if (code === 'not-configured') {
+        setError('Облачная статистика не настроена.');
+        return { ok: false };
+      }
+      if (err?.status === 429 || code === 'rate-limited') {
+        setError('Слишком частые запросы — пауза, PIN сохранён');
+        return { ok: false, rateLimited: true };
+      }
+      setError(code);
+      return { ok: false };
+    } finally {
+      setLoading(false);
+    }
+  }, [pin]);
+
+  const refresh = useCallback(async (activePin) => {
+    if (section === 'milty') return refreshMilty(activePin);
+    if (section === 'stats') return refreshStats(activePin);
+    return refreshRooms(activePin);
+  }, [section, refreshMilty, refreshRooms, refreshStats]);
+
   useEffect(() => {
     if (!pin) return undefined;
     let cancelled = false;
@@ -240,7 +334,9 @@ export function AdminRoomsPage({ onBack }) {
       if (cancelled) return;
       await refresh(pin);
       if (cancelled) return;
-      timer = setTimeout(tick, pollDelayRef.current || 20_000);
+      if (section === 'rooms') {
+        timer = setTimeout(tick, pollDelayRef.current || 20_000);
+      }
     };
 
     tick();
@@ -248,7 +344,7 @@ export function AdminRoomsPage({ onBack }) {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [pin, refresh]);
+  }, [pin, refresh, section]);
 
   const onSubmitPin = (event) => {
     event.preventDefault();
@@ -266,9 +362,36 @@ export function AdminRoomsPage({ onBack }) {
     setPinInput('');
     setAuthed(false);
     setRooms([]);
+    setMiltyDrafts([]);
+    setStatsGames([]);
     setError(null);
     setExpandedId(null);
   };
+
+  const filteredMilty = useMemo(() => {
+    const q = miltyQuery.trim().toUpperCase();
+    if (!q) return miltyDrafts;
+    return miltyDrafts.filter((draft) => {
+      const hay = [
+        draft.id,
+        draft.gameName,
+        ...(draft.playerNames || []),
+      ].join(' ').toUpperCase();
+      return hay.includes(q);
+    });
+  }, [miltyDrafts, miltyQuery]);
+
+  const filteredStats = useMemo(() => {
+    const q = statsQuery.trim().toUpperCase();
+    if (!q) return statsGames;
+    return statsGames.filter((game) => {
+      const names = (game.players || []).map((p) => p?.name || p?.faction || '').join(' ');
+      const hay = [game.id, game.date, game.winner, game.winningFaction, names]
+        .join(' ')
+        .toUpperCase();
+      return hay.includes(q);
+    });
+  }, [statsGames, statsQuery]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toUpperCase();
@@ -333,6 +456,58 @@ export function AdminRoomsPage({ onBack }) {
     }
   };
 
+  const onDeleteMilty = async (draft) => {
+    if (!pin || !draft?.id) return;
+    const title = draft.gameName || draft.id;
+    const ok = window.confirm(`Удалить драфт «${title}» (${draft.id}) из истории?`);
+    if (!ok) return;
+    setActing(true);
+    setError(null);
+    try {
+      await adminDeleteMiltyDraft(pin, draft.id);
+      await refreshMilty(pin);
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const onDeleteStatsGame = async (game) => {
+    if (!pin || game?.id == null) return;
+    const label = `${game.date || game.id}${game.winner ? ` · ${game.winner}` : ''}`;
+    const ok = window.confirm(`Удалить партию «${label}» из статистики?`);
+    if (!ok) return;
+    setActing(true);
+    setError(null);
+    try {
+      await deleteCloudGame(game.id, pin);
+      await refreshStats(pin);
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const onClearAllStats = async () => {
+    if (!pin) return;
+    const ok = window.confirm('Удалить всю историю статистики безвозвратно?');
+    if (!ok) return;
+    const again = window.confirm('Точно очистить всю статистику?');
+    if (!again) return;
+    setActing(true);
+    setError(null);
+    try {
+      await clearCloudStats(pin);
+      setStatsGames([]);
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setActing(false);
+    }
+  };
+
   return (
     <div className="hub-shell hub-shell--column min-h-screen admin-rooms-page">
       <HubCosmosBackdrop />
@@ -344,10 +519,13 @@ export function AdminRoomsPage({ onBack }) {
           </button>
 
           <header className="hub-stage-head">
-            <h1 className="hub-stage-title">Админ · комнаты</h1>
+            <h1 className="hub-stage-title">Админ</h1>
             <p className="admin-rooms-lead">
-              Живые комнаты, SSE, health и действия. Секреты сессий не показываются.
-              Uptime/idle — оценка нагрузки, не Cloudflare Duration.
+              {section === 'milty'
+                ? 'История Milty: удаление из общего списка. Секреты драфта не показываются.'
+                : section === 'stats'
+                  ? 'Статистика партий: удаление отдельных игр и полная очистка истории.'
+                  : 'Живые комнаты, SSE, health и действия. Секреты сессий не показываются. Uptime/idle — оценка нагрузки, не Cloudflare Duration.'}
             </p>
           </header>
 
@@ -374,14 +552,60 @@ export function AdminRoomsPage({ onBack }) {
             </form>
           ) : (
             <>
+              <div className="admin-rooms-filters">
+                <div className="admin-rooms-filter-chips" role="tablist" aria-label="Раздел">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={section === 'rooms'}
+                    className={`admin-rooms-chip ${section === 'rooms' ? 'is-active' : ''}`}
+                    onClick={() => setSection('rooms')}
+                  >
+                    Комнаты
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={section === 'milty'}
+                    className={`admin-rooms-chip ${section === 'milty' ? 'is-active' : ''}`}
+                    onClick={() => setSection('milty')}
+                  >
+                    История Milty
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={section === 'stats'}
+                    className={`admin-rooms-chip ${section === 'stats' ? 'is-active' : ''}`}
+                    onClick={() => setSection('stats')}
+                  >
+                    Статистика
+                  </button>
+                </div>
+              </div>
+
               <div className="admin-rooms-toolbar">
                 <span className="admin-rooms-meta">
                   {backend ? `backend: ${backend}` : null}
-                  {` · ${filtered.length}/${rooms.length}`}
+                  {section === 'milty'
+                    ? ` · ${filteredMilty.length}/${miltyDrafts.length}`
+                    : section === 'stats'
+                      ? ` · ${filteredStats.length}/${statsGames.length}`
+                      : ` · ${filtered.length}/${rooms.length}`}
                   {loading ? ' · обновление…' : null}
                   {acting ? ' · действие…' : null}
                 </span>
                 <div className="admin-rooms-toolbar-actions">
+                  {section === 'stats' ? (
+                    <button
+                      type="button"
+                      className="admin-rooms-btn is-danger"
+                      onClick={onClearAllStats}
+                      disabled={loading || acting || statsGames.length === 0}
+                    >
+                      Очистить всё
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="admin-rooms-btn is-ghost"
@@ -397,6 +621,119 @@ export function AdminRoomsPage({ onBack }) {
                 </div>
               </div>
 
+              {section === 'stats' ? (
+                <>
+                  <div className="admin-rooms-filters">
+                    <input
+                      type="search"
+                      className="admin-rooms-search"
+                      placeholder="Дата, победитель, игрок…"
+                      value={statsQuery}
+                      onChange={(e) => setStatsQuery(e.target.value)}
+                      aria-label="Поиск по партиям"
+                    />
+                  </div>
+
+                  {error ? <p className="admin-rooms-error">{error}</p> : null}
+
+                  {filteredStats.length === 0 && !loading ? (
+                    <p className="admin-rooms-empty">Статистика пуста.</p>
+                  ) : (
+                    <ul className="admin-rooms-list">
+                      {filteredStats.map((game) => {
+                        const players = (game.players || [])
+                          .map((p) => p?.name || p?.faction)
+                          .filter(Boolean)
+                          .join(', ');
+                        return (
+                          <li key={String(game.id)} className="admin-rooms-item">
+                            <div className="admin-rooms-item-head">
+                              <div>
+                                <span className="admin-rooms-code">{game.date || game.id}</span>
+                                <div className="admin-rooms-item-meta">
+                                  {game.winner
+                                    ? `Победитель: ${game.winner}${game.winningFaction ? ` (${game.winningFaction})` : ''}`
+                                    : 'Без победителя'}
+                                  {players ? ` · ${players}` : ''}
+                                  {game.roundsCount != null ? ` · ${game.roundsCount} раунд.` : ''}
+                                </div>
+                              </div>
+                              <div className="admin-rooms-item-actions">
+                                <button
+                                  type="button"
+                                  className="admin-rooms-btn is-danger"
+                                  disabled={acting}
+                                  onClick={() => onDeleteStatsGame(game)}
+                                >
+                                  Удалить
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              ) : section === 'milty' ? (
+                <>
+                  <div className="admin-rooms-filters">
+                    <input
+                      type="search"
+                      className="admin-rooms-search"
+                      placeholder="Код, название, игрок…"
+                      value={miltyQuery}
+                      onChange={(e) => setMiltyQuery(e.target.value)}
+                      aria-label="Поиск по драфтам"
+                    />
+                  </div>
+
+                  {error ? <p className="admin-rooms-error">{error}</p> : null}
+
+                  {filteredMilty.length === 0 && !loading ? (
+                    <p className="admin-rooms-empty">История пуста.</p>
+                  ) : (
+                    <ul className="admin-rooms-list">
+                      {filteredMilty.map((draft) => {
+                        const title = draft.gameName || `Драфт ${draft.id}`;
+                        const names = (draft.playerNames || []).join(', ');
+                        return (
+                          <li key={draft.id} className="admin-rooms-item">
+                            <div className="admin-rooms-item-head">
+                              <div>
+                                <span className="admin-rooms-code">{draft.id}</span>
+                                <div className="admin-rooms-item-meta">
+                                  {title}
+                                  {names ? ` · ${names}` : ''}
+                                  {` · ${formatWhen(
+                                    typeof draft.updatedAt === 'number'
+                                      ? new Date(draft.updatedAt).toISOString()
+                                      : draft.updatedAt,
+                                  )}`}
+                                </div>
+                              </div>
+                              <div className="admin-rooms-item-actions">
+                                <span className={`admin-rooms-badge ${draft.done ? 'is-on' : ''}`}>
+                                  {draft.done ? 'Завершён' : 'Идёт'}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="admin-rooms-btn is-danger"
+                                  disabled={acting}
+                                  onClick={() => onDeleteMilty(draft)}
+                                >
+                                  Удалить
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              ) : (
+                <>
               <div className="admin-rooms-filters">
                 <div className="admin-rooms-filter-chips" role="tablist" aria-label="Фильтр">
                   {FILTERS.map((f) => (
@@ -606,6 +943,8 @@ export function AdminRoomsPage({ onBack }) {
                     );
                   })}
                 </ul>
+              )}
+                </>
               )}
             </>
           )}

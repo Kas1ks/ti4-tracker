@@ -183,6 +183,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
   const { dialog, close, uiConfirm } = useAppDialog();
   useAllowPageZoom(true);
   const [draft, setDraft] = useState(null);
+  const [archived, setArchived] = useState(false);
   const [error, setError] = useState(null);
   const [sseGeneration, setSseGeneration] = useState(0);
   const draftDoneRef = useRef(false);
@@ -256,10 +257,18 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
       adminSecret: auth.adminSecret,
     });
     draftDoneRef.current = !!data.draft?.done;
+    setArchived(!!data.archived);
     setDraft(data.draft);
     setError(null);
     return data.draft;
   }, [id, auth.playerId, auth.secret, auth.adminSecret]);
+
+  const sawDraft = useRef(false);
+  useEffect(() => {
+    if (!draft || sawDraft.current) return;
+    sawDraft.current = true;
+    if (draft.done) setPageTab('map');
+  }, [draft]);
 
   useEffect(() => {
     draftDoneRef.current = !!draft?.done;
@@ -276,7 +285,8 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
       try {
         await refreshDraft();
       } catch (err) {
-        if (!cancelled) setError(String(err?.message || err));
+        if (cancelled) return;
+        setError(String(err?.message || err));
       }
     })();
 
@@ -285,6 +295,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
       // Apply payload immediately so UI moves even if follow-up fetch lags.
       if (!cancelled && ev.draft) {
         draftDoneRef.current = !!ev.draft.done;
+        setArchived(false);
         setDraft(ev.draft);
       }
       try {
@@ -368,9 +379,10 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
     ? (roomBinding?.seatPlayerId ?? auth.playerId)
     : auth.playerId;
   // Host+player keeps full admin powers (undo/regen/pick for any turn).
-  const isHost = !!(auth.adminSecret || (inRoom && roomBinding?.hostKey));
+  const isHost = !archived && !!(auth.adminSecret || (inRoom && roomBinding?.hostKey));
   const canPick = !!(
-    draft
+    !archived
+    && draft
     && !draft.done
     && (
       isHost
@@ -610,6 +622,9 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
         <HubCosmosBackdrop />
         <div className="milty-draft__stage milty-draft__stage--center">
           <p className="milty-draft-error">{error}</p>
+          <button type="button" className="milty-draft-tool" onClick={() => navigate('/milty/history')}>
+            История драфтов
+          </button>
           <button type="button" className="milty-draft-tool" onClick={() => navigate('/milty')}>
             Создать новый
           </button>
@@ -722,6 +737,9 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
             <div className="min-w-0">
               <h1 className="milty-draft__title">Milty Draft</h1>
               <p className="milty-draft__lead truncate" title={draftTitle}>{draftTitle}</p>
+              {archived ? (
+                <p className="milty-draft__lead">Архивная копия. Живой драфт уже истёк, карта и лог сохранены.</p>
+              ) : null}
             </div>
           </div>
 
@@ -741,6 +759,16 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
           </nav>
 
           <div className="milty-draft__tools">
+            {!inRoom && (
+              <button
+                type="button"
+                className="milty-draft-tool"
+                onClick={() => navigate('/milty/history')}
+              >
+                <i className="fa-solid fa-clock-rotate-left" aria-hidden="true" />
+                История
+              </button>
+            )}
             <div className="milty-draft__codes">
               <div className="milty-draft__codes-wide">
                 <span className="milty-draft-code" title={draftCode}>{draftCode}</span>

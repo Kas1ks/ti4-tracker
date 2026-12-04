@@ -10,6 +10,7 @@ import {
 } from './memoryMilty.js';
 import { randomRoomId } from '../cryptoCodes.js';
 import { assertHostWriteAllowed } from '../rooms/hostWriteToken.js';
+import { getArchivedMilty, listMiltyArchive } from './miltyArchive.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -73,6 +74,16 @@ export async function handleMiltyApi(request, env) {
     return json(result, 201);
   }
 
+  if (method === 'GET' && pathname === '/api/milty/history') {
+    try {
+      const drafts = await listMiltyArchive(env);
+      return json({ ok: true, drafts });
+    } catch (err) {
+      console.error('[milty-archive]', err);
+      return json({ error: 'history-unavailable' }, 500);
+    }
+  }
+
   const match = pathname.match(/^\/api\/milty\/([^/]+)(?:\/(claim|unclaim|pick|undo|regen|events))?$/);
   if (!match) return json({ error: 'not-found' }, 404);
   const id = decodeURIComponent(match[1]);
@@ -81,7 +92,11 @@ export async function handleMiltyApi(request, env) {
   if (method === 'GET' && !action) {
     if (hasDo(env)) {
       const qs = url.search;
-      return doFetch(env, id, `/snapshot${qs}`, { method: 'GET' });
+      const res = await doFetch(env, id, `/snapshot${qs}`, { method: 'GET' });
+      if (res.status !== 404) return res;
+      const archived = await getArchivedMilty(env, id).catch(() => null);
+      if (archived) return json({ ok: true, archived: true, draft: archived });
+      return res;
     }
     const auth = {
       playerId: url.searchParams.get('playerId'),
@@ -89,7 +104,10 @@ export async function handleMiltyApi(request, env) {
       adminSecret: url.searchParams.get('admin'),
     };
     const result = memoryMiltyGet(id, auth);
-    return json(result, result.ok ? 200 : 404);
+    if (result.ok) return json(result, 200);
+    const archived = await getArchivedMilty(env, id);
+    if (archived) return json({ ok: true, archived: true, draft: archived });
+    return json(result, 404);
   }
 
   if (method === 'GET' && action === 'events') {

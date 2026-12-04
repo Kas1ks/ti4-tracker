@@ -32,6 +32,13 @@ export async function fetchMiltyDraft(id, auth = {}) {
   return data;
 }
 
+export async function fetchMiltyHistory() {
+  const res = await fetch('/api/milty/history');
+  const data = await readJson(res);
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+  return data.drafts || [];
+}
+
 export async function claimMiltySeat(id, body) {
   const res = await fetch(`/api/milty/${encodeURIComponent(id)}/claim`, {
     method: 'POST',

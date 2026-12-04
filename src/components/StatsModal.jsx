@@ -1572,7 +1572,7 @@ function GameDetail({ game }) {
   );
 }
 
-function HistoryList({ globalHistory, deleteSingleGame }) {
+function HistoryList({ globalHistory }) {
   const [expandedId, setExpandedId] = useState(null);
 
   return (
@@ -1605,14 +1605,6 @@ function HistoryList({ globalHistory, deleteSingleGame }) {
                 <span className="stats-history-winner">
                   {g.winner}{g.winningFaction ? ` (${g.winningFaction})` : ''}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => deleteSingleGame(g.id)}
-                  className="stats-icon-danger"
-                  title="Удалить партию (Требуется PIN)"
-                >
-                  <i className="fa-solid fa-trash-can" aria-hidden="true" />
-                </button>
               </div>
             </div>
             {(g.teController || g.custodians || (g.objectives && g.objectives.length > 0)) && (
@@ -1667,8 +1659,6 @@ export function StatsPage({
   pendingLocalCount = 0,
   isPendingUploading = false,
   onUploadPending = null,
-  deleteSingleGame,
-  clearAllStats,
 }) {
   useEscapeKey(() => onBack?.(), true);
   const [tab, setTab] = useState('overview');
@@ -1885,21 +1875,8 @@ export function StatsPage({
             ) : (
               <>
                 <ExportBar history={filteredHistory} />
-                <HistoryList globalHistory={filteredHistory} deleteSingleGame={deleteSingleGame} />
+                <HistoryList globalHistory={filteredHistory} />
               </>
-            )}
-
-            {tab === 'history' && (
-              <div className="stats-footer-actions">
-                <button
-                  type="button"
-                  onClick={clearAllStats}
-                  className="stats-danger-btn"
-                >
-                  <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" />
-                  <span>Сбросить всю статистику (PIN)</span>
-                </button>
-              </div>
             )}
           </div>
         )}

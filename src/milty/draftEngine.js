@@ -158,6 +158,7 @@ export function publicDraftView(draft, { playerId = null, playerSecret = null, a
       slices: Object.values(draft.players).map((p) => p.slice).filter((v) => v != null),
       positions: Object.values(draft.players).map((p) => p.position).filter((v) => v != null),
     },
+    createdAt: draft.createdAt || null,
     you: secretOk || isAdmin ? {
       playerId: isAdmin ? playerId : me?.id,
       isAdmin,

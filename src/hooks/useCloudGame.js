@@ -15,9 +15,7 @@ import {
 import { getHostWriteToken, getHostWriteTokenExpiresAt, setHostWriteToken } from '../sync/hostWriteToken';
 import { verifyHostSecret } from '../sync/roomApi';
 import {
-  clearCloudStats,
   createCloudSave,
-  deleteCloudGame,
   fetchCloudSave,
   fetchCloudStats,
   postGameRecord,
@@ -25,7 +23,7 @@ import {
 import { cloudErrorMessage } from '../utils/cloudErrors';
 
 /** Stats, cloud saves and end-of-game upload — everything that talks to /api. */
-export function useCloudGame({ game, dispatch, getPlayerScore, uiAlert, uiConfirm, uiPrompt }) {
+export function useCloudGame({ game, dispatch, getPlayerScore, uiAlert, uiPrompt }) {
   const [globalHistory, setGlobalHistory] = useState([]);
   const [pendingLocalCount, setPendingLocalCount] = useState(0);
   const [isStatsLoading, setIsStatsLoading] = useState(false);
@@ -148,57 +146,6 @@ export function useCloudGame({ game, dispatch, getPlayerScore, uiAlert, uiConfir
     }
   };
 
-  const deleteSingleGame = async (gameId) => {
-    if (!isCloudConfigured) {
-      await uiAlert('Облачная статистика не настроена.', { variant: 'danger', title: 'Облако' });
-      return;
-    }
-    const pin = await uiPrompt('Введите ADMIN PIN для удаления:', {
-      title: 'Удаление партии',
-      inputType: 'password',
-      variant: 'danger',
-      confirmLabel: 'Удалить',
-    });
-    if (pin === null) return;
-    try {
-      await deleteCloudGame(gameId, pin);
-      setGlobalHistory((prev) => normalizeHistory(
-        (Array.isArray(prev) ? prev : []).filter(
-          (g) => String(g?.id) !== String(gameId) && g?.id !== Number(gameId),
-        ),
-      ));
-      await uiAlert('Партия удалена.', { variant: 'success', title: 'Готово' });
-    } catch (err) {
-      await uiAlert(cloudErrorMessage(err, 'Ошибка при удалении'), { variant: 'danger', title: 'Ошибка' });
-    }
-  };
-
-  const clearAllStats = async () => {
-    if (!isCloudConfigured) {
-      await uiAlert('Облачная статистика не настроена.', { variant: 'danger', title: 'Облако' });
-      return;
-    }
-    const pin = await uiPrompt('Введите ADMIN PIN для сброса всей статистики:', {
-      title: 'Сброс статистики',
-      inputType: 'password',
-      variant: 'danger',
-      confirmLabel: 'Продолжить',
-    });
-    if (pin === null) return;
-    const confirmed = await uiConfirm('Вы уверены? Вся история будет удалена безвозвратно!', {
-      title: 'Очистить всё?',
-      confirmLabel: 'Удалить всё',
-    });
-    if (!confirmed) return;
-    try {
-      await clearCloudStats(pin);
-      setGlobalHistory([]);
-      await uiAlert('Вся статистика очищена.', { variant: 'success', title: 'Готово' });
-    } catch (err) {
-      await uiAlert(cloudErrorMessage(err, 'Ошибка при очистке'), { variant: 'danger', title: 'Ошибка' });
-    }
-  };
-
   const saveGameToCloud = async (winnerPlayer) => {
     const current = gameRef.current;
 
@@ -304,8 +251,6 @@ export function useCloudGame({ game, dispatch, getPlayerScore, uiAlert, uiConfir
     isPendingUploading,
     loadStatsHistory,
     uploadPendingStats,
-    deleteSingleGame,
-    clearAllStats,
     saveGameToCloud,
     exportGameToken,
     importGameToken,

@@ -6,6 +6,7 @@ const GuidePage = lazy(() => import('../components/GuidePage').then((m) => ({ de
 const AdminRoomsPage = lazy(() => import('../components/AdminRoomsPage').then((m) => ({ default: m.AdminRoomsPage })));
 const MiltyCreatePage = lazy(() => import('../components/MiltyCreatePage').then((m) => ({ default: m.MiltyCreatePage })));
 const MiltyDraftPage = lazy(() => import('../components/MiltyDraftPage').then((m) => ({ default: m.MiltyDraftPage })));
+const MiltyHistoryPage = lazy(() => import('../components/MiltyHistoryPage').then((m) => ({ default: m.MiltyHistoryPage })));
 
 /**
  * Full-page routes that skip the live-game shell.
@@ -24,7 +25,8 @@ export function StandaloneRoutes({
   const isGuideRoute = path === '/guide';
   const isAdminRoomsRoute = path === '/admin/rooms';
   const isMiltyCreateRoute = path === '/milty';
-  const miltyDraftMatch = path.match(/^\/milty\/([^/]+)$/);
+  const isMiltyHistoryRoute = path === '/milty/history';
+  const miltyDraftMatch = isMiltyHistoryRoute ? null : path.match(/^\/milty\/([^/]+)$/);
   const isMiltyDraftRoute = !!miltyDraftMatch;
 
   if (isStatsRoute) {
@@ -38,8 +40,6 @@ export function StandaloneRoutes({
             pendingLocalCount={cloud.pendingLocalCount}
             isPendingUploading={cloud.isPendingUploading}
             onUploadPending={cloud.uploadPendingStats}
-            deleteSingleGame={cloud.deleteSingleGame}
-            clearAllStats={cloud.clearAllStats}
           />
         </Suspense>
         {dialogSlot}
@@ -69,7 +69,7 @@ export function StandaloneRoutes({
     );
   }
 
-  if (isMiltyCreateRoute || isMiltyDraftRoute) {
+  if (isMiltyCreateRoute || isMiltyDraftRoute || isMiltyHistoryRoute) {
     const partyMode = !!(location.state?.party);
     const partyCreateSecret = location.state?.createSecret || null;
     return (
@@ -84,6 +84,8 @@ export function StandaloneRoutes({
                 ? (settings) => onCreatePartyWithMilty(settings, partyCreateSecret)
                 : null}
             />
+          ) : isMiltyHistoryRoute ? (
+            <MiltyHistoryPage />
           ) : (
             <MiltyDraftPage />
           )}
@@ -99,7 +101,7 @@ export function StandaloneRoutes({
 /** True when pathname is handled by StandaloneRoutes (skip game shell hooks side-effects if needed). */
 export function isStandalonePath(pathname) {
   if (!pathname) return false;
-  if (pathname === '/stats' || pathname === '/guide' || pathname === '/admin/rooms' || pathname === '/milty') {
+  if (pathname === '/stats' || pathname === '/guide' || pathname === '/admin/rooms' || pathname === '/milty' || pathname === '/milty/history') {
     return true;
   }
   return /^\/milty\/[^/]+$/.test(pathname);

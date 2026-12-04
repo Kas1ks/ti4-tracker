@@ -696,10 +696,8 @@ function App() {
     navigate('/milty', { state: { party: true, createSecret } });
   };
 
-  const handleOpenMilty = async () => {
-    const createSecret = await unlockAsHost({ title: 'Milty Draft', forcePrompt: true });
-    if (!createSecret) return;
-    navigate('/milty', { state: { createSecret } });
+  const handleOpenMilty = () => {
+    navigate('/milty');
   };
 
   const handleCreatePartyWithMilty = async (miltySettings, createSecretFromNav) => {

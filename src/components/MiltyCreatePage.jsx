@@ -84,6 +84,7 @@ export function MiltyCreatePage({
     createSecretProp ? String(createSecretProp) : ''
   ));
   const [gateReady, setGateReady] = useState(() => !!(partyMode || createSecretProp));
+  const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState(null);
   const [numPlayers, setNumPlayers] = useState(6);
   const [names, setNames] = useState(() => Array.from({ length: 6 }, (_, i) => `Игрок ${i + 1}`));
@@ -115,38 +116,37 @@ export function MiltyCreatePage({
   useEffect(() => {
     if (partyMode) {
       setGateReady(true);
-      return undefined;
+      return;
     }
     if (createSecretProp) {
       setHostSecret(String(createSecretProp));
       setGateReady(true);
-      return undefined;
+    }
+  }, [partyMode, createSecretProp]);
+
+  const startCreate = async () => {
+    setGateError(null);
+    if (createSecretProp) {
+      setHostSecret(String(createSecretProp));
+      setGateReady(true);
+      return;
     }
     if (typeof unlockAsHost !== 'function') {
       setGateError('Код доступа обязателен для создания Milty.');
-      setGateReady(false);
-      return undefined;
+      return;
     }
-    let cancelled = false;
-    (async () => {
+    setGateBusy(true);
+    try {
       const secret = await unlockAsHost({ title: 'Milty Draft', forcePrompt: true });
-      if (cancelled) return;
-      if (!secret) {
-        navigate('/');
-        return;
-      }
+      if (!secret) return;
       setHostSecret(String(secret));
       setGateReady(true);
-    })().catch(() => {
-      if (!cancelled) {
-        setGateError('Не удалось проверить код доступа.');
-        setGateReady(false);
-      }
-    });
-    return () => { cancelled = true; };
-    // unlockAsHost is recreated each App render — gate only on route/mode/secret.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partyMode, createSecretProp, navigate]);
+    } catch {
+      setGateError('Не удалось проверить код доступа.');
+    } finally {
+      setGateBusy(false);
+    }
+  };
 
   const setPlayerCount = (n) => {
     const count = Math.min(8, Math.max(3, Number(n) || 6));
@@ -236,18 +236,48 @@ export function MiltyCreatePage({
 
   if (!partyMode && !gateReady) {
     return (
-      <div className="milty-create hub-shell hub-shell--column">
+      <div className="hub-shell hub-shell--column">
         <HubCosmosBackdrop />
-        <div className="milty-create__stage milty-create__stage--center">
-          {gateError ? (
-            <p className="milty-draft-error" role="alert">{gateError}</p>
-          ) : (
-            <i className="fa-solid fa-spinner fa-spin text-2xl text-[var(--hub-gold-bright)]" aria-hidden="true" />
-          )}
-          <button type="button" className="hub-back" onClick={() => navigate('/')}>
-            <i className="fa-solid fa-chevron-left" aria-hidden="true" />
-            Назад
-          </button>
+        <div className="hub-main hub-main--focus">
+          <div className="hub-stage hub-stage--lg">
+            <button type="button" className="hub-back" onClick={() => navigate('/')}>
+              <i className="fa-solid fa-arrow-left" aria-hidden="true" />
+              Назад
+            </button>
+
+            <header className="hub-stage-head">
+              <h1 className="hub-stage-title">Milty Draft</h1>
+            </header>
+
+            {gateError ? (
+              <p className="hub-stage-msg is-error" role="alert">{gateError}</p>
+            ) : null}
+
+            <button
+              type="button"
+              className="hub-extra-card"
+              disabled={gateBusy}
+              onClick={startCreate}
+            >
+              <span className="hub-extra-card-title">
+                {gateBusy ? 'Проверка кода…' : 'Создать драфт'}
+              </span>
+              <span className="hub-extra-card-text">
+                Нужен код доступа. Генерация слайсов и live snake-драфт.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="hub-extra-card"
+              onClick={() => navigate('/milty/history')}
+            >
+              <span className="hub-extra-card-title">История драфтов</span>
+              <span className="hub-extra-card-text">
+                Общий список. Карта, выбор и лог — без кода.
+              </span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -259,10 +289,16 @@ export function MiltyCreatePage({
 
       <div className="milty-create__stage">
         <header className="milty-create__top">
-          <button type="button" className="hub-back" onClick={() => navigate('/')}>
-            <i className="fa-solid fa-chevron-left" aria-hidden="true" />
-            Назад
-          </button>
+          <div className="milty-create__nav">
+            <button type="button" className="hub-back" onClick={() => navigate('/')}>
+              <i className="fa-solid fa-chevron-left" aria-hidden="true" />
+              Назад
+            </button>
+            <button type="button" className="milty-history-link" onClick={() => navigate('/milty/history')}>
+              <i className="fa-solid fa-clock-rotate-left" aria-hidden="true" />
+              История драфтов
+            </button>
+          </div>
           <div className="milty-create__brand">
             <img src={brandMark} alt="" width={28} height={28} draggable={false} />
             <div>

@@ -20,6 +20,10 @@ name = "MILTY_DRAFTS"
 class_name = "MiltyDraft"
 
 [[durable_objects.bindings]]
+name = "MILTY_ARCHIVE"
+class_name = "MiltyArchive"
+
+[[durable_objects.bindings]]
 name = "STATS_STORE"
 class_name = "StatsStore"
 
@@ -46,3 +50,7 @@ new_sqlite_classes = ["StatsStore"]
 [[migrations]]
 tag = "v5-rate-limit"
 new_sqlite_classes = ["RateLimitGate"]
+
+[[migrations]]
+tag = "v6-milty-archive"
+new_sqlite_classes = ["MiltyArchive"]

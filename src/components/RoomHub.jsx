@@ -802,7 +802,7 @@ export function RoomHub({
         <HubCosmosBackdrop />
         {topbar}
         <div className="hub-main hub-main--focus">
-          <div className="hub-stage">
+          <div className="hub-stage hub-stage--lg">
             <button type="button" onClick={() => setView('hub')} className="hub-back">
               <i className="fa-solid fa-arrow-left" aria-hidden="true" />
               Назад

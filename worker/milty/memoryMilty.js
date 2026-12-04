@@ -7,6 +7,7 @@ import {
   unclaimPlayer,
   undoLastPick,
 } from '../../src/milty/draftEngine.js';
+import { publishMiltyArchive } from './miltyArchive.js';
 import { randomRoomId } from '../cryptoCodes.js';
 
 const drafts = new Map();
@@ -30,6 +31,9 @@ function get(id) {
 
 function put(draft) {
   drafts.set(String(draft.id).toUpperCase(), draft);
+  publishMiltyArchive(null, publicDraftView(draft)).catch((err) => {
+    console.error('[milty-archive]', err);
+  });
 }
 
 export function memoryMiltyCreate(settings) {
@@ -125,6 +129,10 @@ export function memoryMiltyRegen(id, body) {
     draft: publicDraftView(draft, { adminSecret: body.adminSecret }),
     parts: result.parts,
   };
+}
+
+export function memoryMiltyDrop(id) {
+  drafts.delete(String(id || '').toUpperCase());
 }
 
 export function memoryMiltySubscribe(id, cb) {
