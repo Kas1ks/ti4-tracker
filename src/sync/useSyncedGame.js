@@ -231,7 +231,9 @@ export function useSyncedGame() {
     }
   }, [room]);
 
-  // After refresh / PWA reopen: restore session, or silently reclaim the seat.
+  // After refresh / PWA reopen: restore session without hanging on "Подключение…".
+  // Critical: never open SSE or reclaim while status is still "connecting" —
+  // reclaim revokes the previous sessionToken and would eject the live SSE.
   useEffect(() => {
     const gen = sessionGenRef.current;
     let cancelled = false;
@@ -247,14 +249,6 @@ export function useSyncedGame() {
         || code === 'http-404'
         || code.includes('not-found')
         || code.includes('party-ended');
-    };
-
-    const isAuthError = (err) => {
-      const code = String(err?.message || err || '');
-      return code === 'unauthorized'
-        || code.includes('unauthorized')
-        || code === 'bad-seat-secret'
-        || code === 'seat-secret-required';
     };
 
     /** Room is gone for real — drop local party copy. */
@@ -273,25 +267,6 @@ export function useSyncedGame() {
       setRoomError(message);
     };
 
-    /**
-     * Unblock the stuck "Подключение…" screen.
-     * Keeps seat secrets so the player can join by room code again.
-     */
-    const releaseBootToHub = (message) => {
-      clearRoomSession();
-      clearRoomShare();
-      clearWasLiveRoom();
-      clearGameState();
-      clearSoloUndo();
-      roomRef.current = null;
-      setRoom(null);
-      setRoomShare(null);
-      setRoomStatus('solo');
-      setGame({ type: 'RESET_GAME' });
-      setSyncLink('idle');
-      setRoomError(message || null);
-    };
-
     const enterLive = (next, { state, canUndo: undoFlag, seq } = {}) => {
       if (cancelled || sessionGenRef.current !== gen) return false;
       if (state) setGame({ type: '__REPLACE__', state });
@@ -308,6 +283,27 @@ export function useSyncedGame() {
       setRoomStatus('live');
       setRoomError(null);
       return true;
+    };
+
+    const roomFromSaved = (saved, snap = null) => {
+      const prev = roomRef.current;
+      const phaseFromSnap = snap?.phase
+        || (snap?.milty?.status === 'drafting' ? 'milty' : null);
+      return {
+        roomId: saved.roomId,
+        hostKey: saved.hostKey,
+        sessionToken: saved.sessionToken,
+        role: saved.role || ROLES.VIEWER,
+        seatPlayerId: saved.seatPlayerId ?? null,
+        seatSecret: loadSeatSecret(saved.roomId, saved.seatPlayerId),
+        seq: typeof snap?.seq === 'number' ? snap.seq : (saved.seq || 0),
+        claimedSeats: snap?.claimedSeats || prev?.claimedSeats || [],
+        milty: snap?.milty ?? prev?.milty ?? null,
+        phase: phaseFromSnap || prev?.phase || 'setup',
+        miltySecret: saved.miltySecret || null,
+        miltyAdminSecret: saved.miltyAdminSecret || null,
+        hostOnline: snap ? snap.hostOnline !== false : (prev?.hostOnline !== false),
+      };
     };
 
     const reclaimPlayerSeat = async (roomId, seatPlayerId) => {
@@ -347,27 +343,43 @@ export function useSyncedGame() {
       });
     };
 
-    const tryReclaim = async (saved) => {
-      if (saved.hostKey) {
-        const claimed = await claimHostSession(saved.roomId, { hostKey: saved.hostKey });
-        return applyJoined(claimed, saved.roomId, {
-          hostKey: claimed.hostKey || saved.hostKey,
-          miltyAdminSecret: claimed.miltyAdminSecret || saved.miltyAdminSecret,
-        });
-      }
-      if (saved.role === ROLES.PLAYER || saved.seatPlayerId != null) {
-        const joined = await reclaimPlayerSeat(saved.roomId, saved.seatPlayerId);
-        if (!joined) return false;
-        return applyJoined(joined, saved.roomId, { miltySecret: saved.miltySecret });
-      }
-      return false;
+    /**
+     * Soft restore only: keep the existing sessionToken.
+     * Never reclaim/claim-host during boot — those revoke the old token, and a
+     * timed-out request can still finish on the server and eject this client.
+     */
+    const enterLiveFromSaved = (saved, snap) => {
+      const view = snap ? parseRoomPublicView(snap) : null;
+      return enterLive(roomFromSaved(saved, snap), {
+        state: snap?.state || gameRef.current || loadGameState(),
+        canUndo: typeof snap?.canUndo === 'boolean'
+          ? snap.canUndo
+          : (typeof view?.canUndo === 'boolean' ? view.canUndo : undefined),
+        seq: typeof snap?.seq === 'number' ? snap.seq : (saved.seq || 0),
+      });
     };
+
+    const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout')), ms);
+      promise.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      );
+    });
 
     const restoreFromSaved = async (saved) => {
       setRoomStatus('connecting');
       setRoomError(null);
-      const delays = [0, 700, 1400, 2800];
+      // Short retries for Durable Object cold start — then go live with cache.
+      const delays = [0, 450, 1100];
       let lastErr = null;
+      let snap = null;
 
       for (let i = 0; i < delays.length; i += 1) {
         if (cancelled || sessionGenRef.current !== gen) return;
@@ -377,63 +389,32 @@ export function useSyncedGame() {
         }
         if (cancelled || sessionGenRef.current !== gen) return;
         try {
-          const snap = await fetchRoomSnapshot(saved.roomId, {
-            sessionToken: saved.sessionToken,
-          });
+          const next = await withTimeout(
+            fetchRoomSnapshot(saved.roomId, {
+              sessionToken: saved.sessionToken,
+            }),
+            4000,
+          );
           if (cancelled || sessionGenRef.current !== gen) return;
-          if (!snap?.state) throw new Error('not-found');
-          if (snap.partyEnded) throw new Error('party-ended');
-          const view = parseRoomPublicView(snap);
-          enterLive({
-            roomId: saved.roomId,
-            hostKey: saved.hostKey,
-            sessionToken: saved.sessionToken,
-            role: saved.role || ROLES.VIEWER,
-            seatPlayerId: saved.seatPlayerId ?? null,
-            seatSecret: loadSeatSecret(saved.roomId, saved.seatPlayerId),
-            seq: typeof snap.seq === 'number' ? snap.seq : (saved.seq || 0),
-            claimedSeats: snap.claimedSeats || [],
-            milty: snap.milty || null,
-            phase: snap.phase || (snap.milty?.status === 'drafting' ? 'milty' : 'setup'),
-            miltySecret: saved.miltySecret || null,
-            miltyAdminSecret: saved.miltyAdminSecret || null,
-            hostOnline: snap.hostOnline !== false,
-          }, {
-            state: snap.state,
-            canUndo: typeof snap.canUndo === 'boolean' ? snap.canUndo : view?.canUndo,
-            seq: typeof snap.seq === 'number' ? snap.seq : (saved.seq || 0),
-          });
-          return;
+          if (!next?.state) throw new Error('not-found');
+          if (next.partyEnded) throw new Error('party-ended');
+          snap = next;
+          break;
         } catch (err) {
           lastErr = err;
-          if (isGoneError(err) || isAuthError(err)) break;
+          if (isGoneError(err)) break;
         }
       }
 
       if (cancelled || sessionGenRef.current !== gen) return;
 
-      // Snapshot failed — try seat/host reclaim before giving up.
-      try {
-        const ok = await tryReclaim(saved);
-        if (ok || cancelled || sessionGenRef.current !== gen) return;
-      } catch (reclaimErr) {
-        if (cancelled || sessionGenRef.current !== gen) return;
-        if (isGoneError(reclaimErr)) {
-          wipeGoneRoom(`Комната недоступна: ${reclaimErr.message || reclaimErr}`);
-          return;
-        }
-        lastErr = reclaimErr;
-      }
-
-      if (isGoneError(lastErr)) {
+      if (isGoneError(lastErr) && !snap) {
         wipeGoneRoom(`Комната недоступна: ${lastErr.message || lastErr}`);
         return;
       }
 
-      // Network / unknown — do not spin forever; hub + keep seat code for manual join.
-      releaseBootToHub(
-        `Нет связи с комнатой ${saved.roomId}. Зайдите снова по коду — место сохранено.`,
-      );
+      // Snapshot ok OR network still down — same token either way. SSE gated until live.
+      enterLiveFromSaved(saved, snap);
     };
 
     const bootstrapFromWasLive = async () => {
@@ -447,7 +428,7 @@ export function useSyncedGame() {
       setRoomStatus('connecting');
       setRoomError('Восстановление места…');
       try {
-        const joined = await reclaimPlayerSeat(wasLiveId, seatPlayerId);
+        const joined = await withTimeout(reclaimPlayerSeat(wasLiveId, seatPlayerId), 4000);
         if (joined) return applyJoined(joined, wasLiveId);
       } catch (err) {
         if (isGoneError(err)) {
@@ -475,10 +456,11 @@ export function useSyncedGame() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [clearSoloUndo]);
 
   useEffect(() => {
-    if (!room?.roomId) return undefined;
+    // Do not open SSE while restoring — boot must finish before the live link.
+    if (!room?.roomId || roomStatus !== 'live') return undefined;
 
     const ejectStaleSession = (message, { clearSeat = false } = {}) => {
       const current = roomRef.current;
@@ -616,7 +598,7 @@ export function useSyncedGame() {
     );
 
     return unsubscribe;
-  }, [room?.roomId, room?.sessionToken, sseGeneration, applyAuthoritativeState, clearSoloUndo]);
+  }, [room?.roomId, room?.sessionToken, roomStatus, sseGeneration, applyAuthoritativeState, clearSoloUndo]);
 
   /**
    * After phone unlock / tab resume: catch up via snapshot and force a fresh SSE.
@@ -654,7 +636,7 @@ export function useSyncedGame() {
   }, [applyAuthoritativeState]);
 
   useEffect(() => {
-    if (!room?.roomId) return undefined;
+    if (!room?.roomId || roomStatus !== 'live') return undefined;
 
     const onHidden = () => {
       hiddenAtRef.current = Date.now();
@@ -683,7 +665,7 @@ export function useSyncedGame() {
       window.removeEventListener('pageshow', onResume);
       window.removeEventListener('online', onResume);
     };
-  }, [room?.roomId, resumeLiveSync]);
+  }, [room?.roomId, roomStatus, resumeLiveSync]);
 
   const dispatch = useCallback((action) => {
     if (!action || typeof action !== 'object') return;
