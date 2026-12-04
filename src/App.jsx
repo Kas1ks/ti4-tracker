@@ -101,6 +101,14 @@ function App() {
     navigate(last, { replace: true });
   }, [location.pathname, navigate, room?.roomId, roomStatus]);
 
+  // Live party UI lives at "/". Swipe-back must not surface /milty|/guide from
+  // earlier hub navigations — that looks like being kicked out of the room.
+  useEffect(() => {
+    if (!(roomStatus === 'live' && room?.roomId)) return;
+    if (!isStandalonePath(location.pathname)) return;
+    navigate('/', { replace: true });
+  }, [location.pathname, navigate, room?.roomId, roomStatus]);
+
   const [soloSetup, setSoloSetup] = useState(false);
   const [showPushSettings, setShowPushSettings] = useState(false);
 
@@ -716,7 +724,9 @@ function App() {
   const handleCreateWithMilty = async () => {
     const createSecret = await unlockAsHost({ title: 'Создать партию с Milty', forcePrompt: true });
     if (!createSecret) return;
-    navigate('/milty', { state: { party: true, createSecret } });
+    // replace: keep history short so swipe-back after the room starts cannot
+    // reopen the create page over a live party session.
+    navigate('/milty', { replace: true, state: { party: true, createSecret } });
   };
 
   const handleOpenMilty = () => {
@@ -737,7 +747,7 @@ function App() {
       } catch {
         /* ignore */
       }
-      navigate('/');
+      navigate('/', { replace: true });
       await uiAlert(
         `Драфт создан. Код комнаты: ${created.roomId}\nИгроки входят по коду (в хабе не видна, пока идёт драфт).`,
         { title: 'Milty Draft', variant: 'success' },
