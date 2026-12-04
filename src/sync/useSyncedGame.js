@@ -35,7 +35,8 @@ import { parseRoomActionResult, parseRoomPublicView } from './roomContract';
 import { shouldApplySeq, softAuthorizeOptimistic } from './seqGate';
 
 function syncedReducer(state, action) {
-  if (action?.type === '__REPLACE__') return action.state;
+  // Online milty lobbies have null server state — never wipe the local board to null.
+  if (action?.type === '__REPLACE__') return action.state ?? state;
   return reduceGame(state, action);
 }
 
@@ -672,12 +673,31 @@ export function useSyncedGame() {
         sessionToken: current.sessionToken,
       });
       if (roomRef.current?.roomId !== current.roomId) return;
+      if (snap?.partyEnded) {
+        setRoomError('Комната недоступна: party-ended');
+        return;
+      }
+      // Online milty: state may be null — still refresh milty/phase/seats.
+      if (snap?.milty || snap?.phase || snap?.claimedSeats) {
+        setRoom((prev) => (prev ? {
+          ...prev,
+          milty: snap.milty ?? prev.milty,
+          phase: snap.phase || prev.phase,
+          claimedSeats: snap.claimedSeats ?? prev.claimedSeats,
+          hostOnline: typeof snap.hostOnline === 'boolean' ? snap.hostOnline : prev.hostOnline,
+          seq: typeof snap.seq === 'number' ? snap.seq : prev.seq,
+        } : prev));
+      }
       if (snap?.state) {
         applyAuthoritativeState(snap.seq, snap.state, {
           claimedSeats: snap.claimedSeats,
           canUndo: typeof snap.canUndo === 'boolean' ? snap.canUndo : undefined,
           hostOnline: typeof snap.hostOnline === 'boolean' ? snap.hostOnline : undefined,
+          milty: snap.milty,
+          phase: snap.phase,
         });
+      }
+      if (snap) {
         setRoomError(null);
         setRoomStatus('live');
       }
@@ -886,7 +906,8 @@ export function useSyncedGame() {
         setRoomError(message);
         fetchRoomSnapshot(roomId, { sessionToken: current.sessionToken })
           .then((snap) => {
-            if (!snap?.state || snap.partyEnded) {
+            // Online milty lobbies have state=null — that is NOT a dead room.
+            if (snap?.partyEnded) {
               clearGameState();
               clearRoomSession();
               clearRoomShare();
@@ -901,24 +922,25 @@ export function useSyncedGame() {
               setRoomError('Комната недоступна — партия сброшена.');
               return;
             }
-            applyAuthoritativeState(snap?.seq, snap?.state, {
-              claimedSeats: snap?.claimedSeats,
-              canUndo: typeof snap?.canUndo === 'boolean' ? snap.canUndo : undefined,
-            });
+            if (snap?.milty || snap?.phase) {
+              setRoom((prev) => (prev ? {
+                ...prev,
+                milty: snap.milty ?? prev.milty,
+                phase: snap.phase || prev.phase,
+                claimedSeats: snap.claimedSeats ?? prev.claimedSeats,
+                hostOnline: typeof snap.hostOnline === 'boolean' ? snap.hostOnline : prev.hostOnline,
+              } : prev));
+            }
+            if (snap?.state) {
+              applyAuthoritativeState(snap.seq, snap.state, {
+                claimedSeats: snap.claimedSeats,
+                canUndo: typeof snap.canUndo === 'boolean' ? snap.canUndo : undefined,
+              });
+            }
           })
           .catch(() => {
-            clearGameState();
-            clearRoomSession();
-            clearRoomShare();
-            clearWasLiveRoom();
-            roomRef.current = null;
-            setRoom(null);
-            setRoomShare(null);
-            setRoomStatus('solo');
-            clearSoloUndo();
-            setGame({ type: 'RESET_GAME' });
-            setSyncLink('idle');
-            setRoomError('Комната недоступна — партия сброшена.');
+            // Keep the live milty/party session — transient network must not eject to hub.
+            setRoomError(message);
           });
       });
   }, [applyAuthoritativeState, clearSoloUndo]);
@@ -1051,7 +1073,10 @@ export function useSyncedGame() {
       });
       if (sessionGenRef.current !== gen) return joined;
       seqRef.current = joined.seq || 0;
-      setGame({ type: '__REPLACE__', state: joined.state });
+      // Milty party rooms are created with state=null until "На стол".
+      if (joined.state) {
+        setGame({ type: '__REPLACE__', state: joined.state });
+      }
       clearSoloUndo();
       setCanUndo(typeof joined.canUndo === 'boolean' ? joined.canUndo : false);
       if (joined.seatSecret && joined.seatPlayerId != null) {
