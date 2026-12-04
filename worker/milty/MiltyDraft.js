@@ -61,6 +61,20 @@ export class MiltyDraft {
       return Response.json({ ok: true });
     }
 
+    // Internal: worker admin API only (DO is not publicly routed).
+    if (method === 'GET' && path.endsWith('/host-secret')) {
+      const draft = await this.load();
+      if (!draft?.adminSecret) {
+        return Response.json({ error: 'not-found' }, { status: 404 });
+      }
+      return Response.json({
+        ok: true,
+        id: draft.id,
+        adminSecret: draft.adminSecret,
+        done: !!draft.done,
+      });
+    }
+
     if (method === 'POST' && path.endsWith('/create')) {
       const body = await request.json().catch(() => ({}));
       const draft = createDraftDocument(body?.settings || body || {});

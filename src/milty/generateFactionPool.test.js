@@ -36,4 +36,18 @@ describe('generateFactionPool', () => {
     expect(second).toHaveLength(5);
     expect(new Set(second.map((f) => f.id)).size).toBe(5);
   });
+
+  it('always includes customFactions in the pool', () => {
+    const settings = defaultMiltySettings({
+      playerNames: ['A', 'B', 'C', 'D', 'E', 'F'],
+      numberOfFactions: 9,
+      seed: 11,
+      factionSets: ['base', 'pok'],
+      customFactions: ['sol', 'hacan', 'jolnar'],
+    });
+    const pool = generateFactionPool(settings);
+    const ids = pool.map((f) => f.id);
+    expect(pool).toHaveLength(9);
+    expect(ids).toEqual(expect.arrayContaining(['sol', 'hacan', 'jolnar']));
+  });
 });

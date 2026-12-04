@@ -49,11 +49,26 @@ describe('admin milty history', () => {
     const list = await listRes.json();
     expect(list.drafts.some((d) => d.id === created.id)).toBe(true);
 
+    const hostRes = await handleAdminMiltyApi(
+      adminReq({ pin: 'correct-pin' }, `/api/admin/milty/${created.id}/host`),
+      env,
+    );
+    expect(hostRes.status).toBe(200);
+    const host = await hostRes.json();
+    expect(host.adminSecret).toBe(created.adminSecret);
+    expect(host.path).toContain(`admin=${encodeURIComponent(created.adminSecret)}`);
+
     const delRes = await handleAdminMiltyApi(
       adminReq({ pin: 'correct-pin' }, `/api/admin/milty/${created.id}/delete`),
       env,
     );
     expect(delRes.status).toBe(200);
+
+    const hostGone = await handleAdminMiltyApi(
+      adminReq({ pin: 'correct-pin' }, `/api/admin/milty/${created.id}/host`),
+      env,
+    );
+    expect(hostGone.status).toBe(404);
 
     const after = await handleAdminMiltyApi(adminReq({ pin: 'correct-pin' }), env);
     const afterData = await after.json();

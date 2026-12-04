@@ -710,7 +710,14 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
 
   const hostKey = inRoom ? (roomBinding?.hostKey || null) : null;
   const seatSecret = inRoom ? (roomBinding?.seatSecret || null) : null;
+  const adminLink = useMemo(() => {
+    if (inRoom || !id || !auth.adminSecret || typeof window === 'undefined') return null;
+    const url = new URL(`/milty/${encodeURIComponent(id)}`, window.location.origin);
+    url.searchParams.set('admin', auth.adminSecret);
+    return url.toString();
+  }, [inRoom, id, auth.adminSecret]);
   const copyHostKey = () => copyText(hostKey, setHostKeyCopied);
+  const copyAdminLink = () => copyText(adminLink, setHostKeyCopied);
   const copySeatSecret = () => copyText(seatSecret, setSeatSecretCopied);
 
   return (
@@ -799,6 +806,18 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                     {hostKeyCopied ? 'Хост ✓' : 'Хост'}
                   </button>
                 )}
+                {!inRoom && adminLink && (
+                  <button
+                    type="button"
+                    className={`milty-draft-tool milty-draft-tool--host-key${hostKeyCopied ? ' is-copied' : ''}`}
+                    onClick={copyAdminLink}
+                    title="Админ-ссылка: открыть драфт как хост на другом устройстве. Не давайте игрокам."
+                    aria-label="Скопировать админ-ссылку"
+                  >
+                    <i className={`fa-solid ${hostKeyCopied ? 'fa-check' : 'fa-key'}`} aria-hidden="true" />
+                    {hostKeyCopied ? 'Админ ✓' : 'Админ'}
+                  </button>
+                )}
               </div>
 
               <div className="milty-draft__conn" ref={connRef}>
@@ -809,7 +828,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                   aria-label={
                     seatSecret
                       ? 'Подключение: код комнаты и код места'
-                      : (inRoom ? 'Подключение: код комнаты' : 'Код драфта для игроков')
+                      : (inRoom ? 'Подключение: код комнаты' : 'Код драфта и админ-ссылка')
                   }
                   title="Подключение"
                   onClick={() => setConnOpen((v) => !v)}
@@ -820,7 +839,7 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                   <div role="status" className="milty-draft-conn-pop">
                     <div className="milty-draft-conn-block">
                       <div className="milty-draft-conn-label">
-                        {inRoom ? 'Код комнаты' : 'Код драфта'}
+                        {inRoom ? 'Код комнаты' : 'Код для игроков'}
                       </div>
                       <div className="milty-draft-conn-row">
                         <span className="milty-draft-conn-code" title={draftCode}>
@@ -876,6 +895,28 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                             <i className={`fa-solid ${hostKeyCopied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
                           </button>
                         </div>
+                      </div>
+                    )}
+                    {!inRoom && adminLink && (
+                      <div className="milty-draft-conn-block">
+                        <div className="milty-draft-conn-label">Ссылка хоста</div>
+                        <div className="milty-draft-conn-row">
+                          <span className="milty-draft-conn-code is-host" title={adminLink}>
+                            …?admin=…
+                          </span>
+                          <button
+                            type="button"
+                            className="milty-draft-conn-copy"
+                            onClick={copyAdminLink}
+                            aria-label="Скопировать админ-ссылку"
+                            title={hostKeyCopied ? 'Скопировано' : 'Скопировать'}
+                          >
+                            <i className={`fa-solid ${hostKeyCopied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
+                          </button>
+                        </div>
+                        <p className="milty-draft-conn-hint">
+                          Только для вас: открывает драфт с правами хоста. Игрокам не отправлять.
+                        </p>
                       </div>
                     )}
                   </div>

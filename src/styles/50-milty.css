@@ -2658,6 +2658,47 @@ html.ti4-standalone .hub-shell--home .hub-home-bottom {
 .milty-create-check input {
   accent-color: #c9a227;
 }
+.milty-create-faction-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: 0.4rem;
+  max-height: 14rem;
+  overflow: auto;
+  padding: 0.15rem;
+}
+.milty-create-faction {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 8px;
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  background: rgba(2, 6, 23, 0.35);
+  font-family: 'Montserrat', sans-serif;
+  font-size: 0.72rem;
+  color: rgba(226, 232, 240, 0.9);
+  cursor: pointer;
+}
+.milty-create-faction img {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+.milty-create-faction.is-on {
+  border-color: rgba(201, 162, 39, 0.55);
+  background: rgba(201, 162, 39, 0.12);
+  color: #f0d78c;
+}
+.milty-create-faction.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.milty-create-faction input {
+  accent-color: #c9a227;
+  flex-shrink: 0;
+}
 .milty-create-roster-head {
   display: flex;
   align-items: center;

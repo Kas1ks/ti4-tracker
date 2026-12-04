@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import brandMark from '../assets/brand-mark.png';
+import { factionsForSets } from '../milty/factions.js';
 import { randomPartyName } from '../milty/partyNames.js';
 import { EDITIONS } from '../milty/tiles.js';
 import { defaultMiltySettings, parseCustomSlicesText } from '../milty/settings.js';
@@ -102,11 +103,34 @@ export function MiltyCreatePage({
   const [minTwoWormholes, setMinTwoWormholes] = useState(false);
   const [maxOneWormhole, setMaxOneWormhole] = useState(false);
   const [customSlices, setCustomSlices] = useState('');
+  const [forcedFactions, setForcedFactions] = useState([]);
   const [gameName, setGameName] = useState(() => randomPartyName());
   const [keepListOrder, setKeepListOrder] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
+
+  const availableFactions = useMemo(() => {
+    const sets = ['base'];
+    if (usePok) sets.push('pok');
+    if (useTe) sets.push('te');
+    return factionsForSets(sets, includeKeleres)
+      .slice()
+      .sort((a, b) => String(a.displayName || a.name).localeCompare(
+        String(b.displayName || b.name),
+        'ru',
+      ));
+  }, [usePok, useTe, includeKeleres]);
+
+  useEffect(() => {
+    const allowed = new Set(availableFactions.map((f) => f.id));
+    const maxForced = Math.max(1, Number(numberOfFactions) || numPlayers);
+    setForcedFactions((prev) => {
+      const next = prev.filter((id) => allowed.has(id)).slice(0, maxForced);
+      if (next.length === prev.length && next.every((id, i) => id === prev[i])) return prev;
+      return next;
+    });
+  }, [availableFactions, numberOfFactions, numPlayers]);
 
   useEffect(() => {
     document.body.classList.add('hub-cinematic');
@@ -198,6 +222,7 @@ export function MiltyCreatePage({
         maxOneWormhole,
         gameName: gameName.trim() || randomPartyName(),
         customSlices: parseCustomSlicesText(customSlices),
+        customFactions: forcedFactions,
         presetDraftOrder: keepListOrder,
       });
 
@@ -541,6 +566,49 @@ export function MiltyCreatePage({
                       className="milty-create-input milty-create-input--mono"
                     />
                   </label>
+
+                  <div className="milty-create-field">
+                    <span className="milty-create-label">
+                      Обязательные расы в пуле
+                      {forcedFactions.length
+                        ? ` · ${forcedFactions.length}/${numberOfFactions}`
+                        : ''}
+                    </span>
+                    <p className="milty-create-hint">
+                      Выбранные расы всегда попадут в драфт. Остальные места в пуле — случайно.
+                    </p>
+                    <div className="milty-create-faction-grid" role="group" aria-label="Обязательные расы">
+                      {availableFactions.map((faction) => {
+                        const checked = forcedFactions.includes(faction.id);
+                        const atCap = !checked && forcedFactions.length >= Number(numberOfFactions);
+                        return (
+                          <label
+                            key={faction.id}
+                            className={`milty-create-faction${checked ? ' is-on' : ''}${atCap ? ' is-disabled' : ''}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={atCap}
+                              onChange={() => {
+                                setForcedFactions((prev) => {
+                                  if (prev.includes(faction.id)) {
+                                    return prev.filter((id) => id !== faction.id);
+                                  }
+                                  if (prev.length >= Number(numberOfFactions)) return prev;
+                                  return [...prev, faction.id];
+                                });
+                              }}
+                            />
+                            {faction.iconUrl ? (
+                              <img src={faction.iconUrl} alt="" width={18} height={18} />
+                            ) : null}
+                            <span>{faction.displayName || faction.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

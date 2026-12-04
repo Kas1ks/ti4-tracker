@@ -3,6 +3,7 @@ import {
   adminCloseRoom,
   adminDeleteMiltyDraft,
   adminKickSeat,
+  adminMiltyHostAccess,
   fetchAdminMiltyHistory,
   fetchAdminRooms,
 } from '../sync/roomApi';
@@ -473,6 +474,54 @@ export function AdminRoomsPage({ onBack }) {
     }
   };
 
+  const resolveMiltyHost = async (draft) => {
+    if (!pin || !draft?.id) return null;
+    setActing(true);
+    setError(null);
+    try {
+      return await adminMiltyHostAccess(pin, draft.id);
+    } catch (err) {
+      const code = String(err?.message || err);
+      if (code === 'live-not-found' || err?.status === 404) {
+        setError('Живой драфт уже недоступен (истёк). Админ-ссылку выдать нельзя.');
+      } else {
+        setError(code);
+      }
+      return null;
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const onOpenMiltyAsHost = async (draft) => {
+    const host = await resolveMiltyHost(draft);
+    if (!host?.path) return;
+    window.open(host.path, '_blank', 'noopener,noreferrer');
+  };
+
+  const onCopyMiltyAdminLink = async (draft) => {
+    const host = await resolveMiltyHost(draft);
+    if (!host?.path) return;
+    const absolute = `${window.location.origin}${host.path}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(absolute);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = absolute;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+    } catch {
+      window.prompt('Скопируйте админ-ссылку:', absolute);
+    }
+  };
+
   const onDeleteStatsGame = async (game) => {
     if (!pin || game?.id == null) return;
     const label = `${game.date || game.id}${game.winner ? ` · ${game.winner}` : ''}`;
@@ -522,7 +571,7 @@ export function AdminRoomsPage({ onBack }) {
             <h1 className="hub-stage-title">Админ</h1>
             <p className="admin-rooms-lead">
               {section === 'milty'
-                ? 'История Milty: удаление из общего списка. Секреты драфта не показываются.'
+                ? 'История Milty: удаление, админ-ссылка и вход хостом для живых драфтов.'
                 : section === 'stats'
                   ? 'Статистика партий: удаление отдельных игр и полная очистка истории.'
                   : 'Живые комнаты, SSE, health и действия. Секреты сессий не показываются. Uptime/idle — оценка нагрузки, не Cloudflare Duration.'}
@@ -716,6 +765,28 @@ export function AdminRoomsPage({ onBack }) {
                                 <span className={`admin-rooms-badge ${draft.done ? 'is-on' : ''}`}>
                                   {draft.done ? 'Завершён' : 'Идёт'}
                                 </span>
+                                {!draft.done ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="admin-rooms-btn is-ghost"
+                                      disabled={acting}
+                                      onClick={() => onOpenMiltyAsHost(draft)}
+                                      title="Открыть живой драфт с правами хоста"
+                                    >
+                                      Как хост
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="admin-rooms-btn is-ghost"
+                                      disabled={acting}
+                                      onClick={() => onCopyMiltyAdminLink(draft)}
+                                      title="Скопировать админ-ссылку"
+                                    >
+                                      Ссылка
+                                    </button>
+                                  </>
+                                ) : null}
                                 <button
                                   type="button"
                                   className="admin-rooms-btn is-danger"

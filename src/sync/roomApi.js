@@ -290,4 +290,19 @@ export async function adminDeleteMiltyDraft(pin, draftId) {
   return res.json();
 }
 
+/** Admin: host secret / admin link for a live milty draft. */
+export async function adminMiltyHostAccess(pin, draftId) {
+  const res = await fetch(`/api/admin/milty/${encodeURIComponent(draftId)}/host`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin: pin ?? '' }),
+  });
+  if (!res.ok) {
+    const err = new Error(await readError(res));
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
 export { LOCAL_ONLY_ACTIONS };

@@ -135,6 +135,17 @@ export function memoryMiltyDrop(id) {
   drafts.delete(String(id || '').toUpperCase());
 }
 
+/** Full live draft host secret (memory backend). */
+export function memoryMiltyHostSecret(id) {
+  const draft = get(id);
+  if (!draft?.adminSecret) return null;
+  return {
+    id: draft.id,
+    adminSecret: draft.adminSecret,
+    done: !!draft.done,
+  };
+}
+
 export function memoryMiltySubscribe(id, cb) {
   const key = String(id || '').toUpperCase();
   if (!listeners.has(key)) listeners.set(key, new Set());
