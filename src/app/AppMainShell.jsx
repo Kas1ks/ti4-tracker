@@ -91,6 +91,7 @@ export function AppMainShell(p) {
     dialog,
     dialogs,
     dismissRoomError,
+    abandonRoomRestore,
     dispatch,
     draftAssignments,
     draftPickOrder,
@@ -347,13 +348,25 @@ export function AppMainShell(p) {
         {showRoomBoot && (
           <div className="hub-shell hub-shell--column min-h-screen relative isolate flex items-center justify-center">
             <HubCosmosBackdrop />
-            <div className="relative z-10 flex flex-col items-center gap-3 px-6 text-center">
+            <div className="relative z-10 flex flex-col items-center gap-3 px-6 text-center max-w-sm">
               <i className="fa-solid fa-spinner fa-spin text-2xl text-amber-200/90" aria-hidden="true" />
               <p className="font-['Montserrat'] text-sm font-semibold tracking-wide text-slate-300">
                 Подключение к комнате…
               </p>
               {room?.roomId ? (
                 <p className="font-mono text-xs text-amber-200/70 tracking-wider">{room.roomId}</p>
+              ) : null}
+              {roomError ? (
+                <p className="font-['Montserrat'] text-xs text-rose-300/90 leading-relaxed">{roomError}</p>
+              ) : null}
+              {typeof abandonRoomRestore === 'function' ? (
+                <button
+                  type="button"
+                  className="hub-back mt-2"
+                  onClick={abandonRoomRestore}
+                >
+                  На главную
+                </button>
               ) : null}
             </div>
           </div>
