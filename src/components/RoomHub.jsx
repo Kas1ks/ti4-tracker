@@ -175,16 +175,10 @@ export function RoomHub({
     }
     let cancelled = false;
     const t = setTimeout(async () => {
-      try {
-        const snap = await fetchRoomSnapshot(code);
-        if (cancelled) return;
-        setPreview(snap);
-        setMiltyPreview(null);
-        setPreviewError(null);
-      } catch (roomErr) {
-        if (cancelled) return;
-        // Same code alphabet as rooms — if no room, try standalone milty draft.
-        // Seat pick happens inside the draft screen, not on the hub.
+      // Typed join codes: resolve solo milty BEFORE rooms. Same alphabet, and
+      // room-first briefly flashed "Выберите место" in PWA for milty codes.
+      // Active-party rows are always rooms — keep room-first there.
+      if (!fromActiveParty) {
         try {
           const milty = await fetchMiltyDraft(code);
           if (cancelled) return;
@@ -201,8 +195,17 @@ export function RoomHub({
             return;
           }
         } catch {
-          /* fall through to room error */
+          /* not a milty draft — try room below */
         }
+      }
+
+      try {
+        const snap = await fetchRoomSnapshot(code);
+        if (cancelled) return;
+        setPreview(snap);
+        setMiltyPreview(null);
+        setPreviewError(null);
+      } catch (roomErr) {
         if (cancelled) return;
         setPreview(null);
         setMiltyPreview(null);

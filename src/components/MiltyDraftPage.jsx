@@ -1326,6 +1326,11 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
                           Сейчас ходит {currentName || 'другой игрок'}. Доступные блоки подсветятся на вашем ходу.
                         </p>
                       )}
+                      {!inRoom && !archived && !draft.done && !auth.secret && !auth.playerId && (
+                        <p className="milty-draft-status__guide">
+                          Выберите место в очереди ниже — кнопка «Занять».
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="milty-draft-status__bar" aria-hidden="true" />
