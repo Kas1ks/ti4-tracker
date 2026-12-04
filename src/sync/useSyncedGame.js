@@ -504,27 +504,10 @@ export function useSyncedGame() {
           );
           if (cancelled || sessionGenRef.current !== gen) return;
           // Only a confirmed ended party drops the local session.
+          // Do not wipe on empty claimedSeats during cold start — that bounced
+          // milty PWA players to the hub. Live kicks still eject via SSE seats.
           if (next?.partyEnded) {
             wipeGoneRoom('Комната недоступна: party-ended');
-            return;
-          }
-          // Host kick / seat release: player session must die — do not keep a
-          // ghost client on an empty seat after process kill or missed SSE.
-          const savedRole = saved.role || ROLES.VIEWER;
-          if (
-            savedRole === ROLES.PLAYER
-            && saved.seatPlayerId != null
-            && Array.isArray(next?.claimedSeats)
-            && !isSeatHeld(saved.seatPlayerId, next.claimedSeats, next?.securedSeats)
-          ) {
-            clearSeatSecret(saved.roomId, saved.seatPlayerId);
-            clearPlayerAnchor();
-            rememberRecentRoom({
-              roomId: saved.roomId,
-              role: null,
-              seatPlayerId: null,
-            });
-            wipeGoneRoom('Хост освободил ваше место. Войдите снова по коду комнаты.');
             return;
           }
           if (!isUsableSnapshot(next)) continue;
@@ -739,13 +722,13 @@ export function useSyncedGame() {
 
       if (msg.type === 'hello' || msg.type === 'state') {
         const current = roomRef.current;
-        const seatUnclaimed = current?.role === ROLES.PLAYER
-          && current.seatPlayerId != null
-          && Array.isArray(msg.claimedSeats)
-          && !isSeatHeld(current.seatPlayerId, msg.claimedSeats, msg.securedSeats);
-        if (seatUnclaimed
-          || (msg.revokedSessionToken && current?.sessionToken === msg.revokedSessionToken
-            && current?.role === ROLES.PLAYER)) {
+        // Only treat an explicit revoke as kick on hello/state. Empty claimedSeats
+        // alone is too noisy on PWA cold start and was dumping players to the hub.
+        if (
+          msg.revokedSessionToken
+          && current?.sessionToken === msg.revokedSessionToken
+          && current?.role === ROLES.PLAYER
+        ) {
           clearGameState();
           ejectStaleSession(
             msg.seatRemoved
@@ -847,34 +830,6 @@ export function useSyncedGame() {
       if (roomRef.current?.roomId !== current.roomId) return;
       if (snap?.partyEnded) {
         setRoomError('Комната недоступна: party-ended');
-        return;
-      }
-      if (
-        current.role === ROLES.PLAYER
-        && current.seatPlayerId != null
-        && Array.isArray(snap?.claimedSeats)
-        && !isSeatHeld(current.seatPlayerId, snap.claimedSeats, snap?.securedSeats)
-      ) {
-        clearSeatSecret(current.roomId, current.seatPlayerId);
-        clearPlayerAnchor();
-        rememberRecentRoom({
-          roomId: current.roomId,
-          role: null,
-          seatPlayerId: null,
-        });
-        sessionGenRef.current += 1;
-        roomRef.current = null;
-        clearRoomSession();
-        clearRoomShare();
-        clearWasLiveRoom();
-        clearGameState();
-        clearSoloUndo();
-        setRoom(null);
-        setRoomShare(null);
-        setRoomStatus('solo');
-        setGame({ type: 'RESET_GAME' });
-        setRoomError('Хост освободил ваше место. Войдите снова по коду комнаты.');
-        setSyncLink('idle');
         return;
       }
       // Online milty: state may be null — still refresh milty/phase/seats.

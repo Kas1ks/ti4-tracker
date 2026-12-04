@@ -22,6 +22,10 @@ import { secretObjectiveById } from './data/secretObjectives';
 import { AppMainShell, BoardChunkFallback, openStatsTab } from './app/AppMainShell';
 import { createFallPartyState } from './twilightFall/draft';
 import { isTwilightFall, strategyCardsFor } from './twilightFall/strategyCards';
+import {
+  clearLastStandaloneRoute,
+  loadLastStandaloneRoute,
+} from './sync/lastStandaloneRoute';
 
 const GameBoard = lazy(() => import('./components/GameBoard').then(m => ({ default: m.GameBoard })));
 const PlayerMobileConsole = lazy(() => import('./components/PlayerMobileConsole').then(m => ({ default: m.PlayerMobileConsole })));
@@ -81,6 +85,20 @@ function App() {
     canUndo,
     miltyLiveDraft,
   } = useSyncedGame();
+
+  // Solo Milty uses /milty/:id + ti4_milty_* — not ti4_room_session.
+  // PWA start_url is "/", so reopen after kill must bounce back to the draft.
+  // Active party rooms win: never steal reopen away from ti4_room_session.
+  useEffect(() => {
+    if (room?.roomId || roomStatus === 'live' || roomStatus === 'connecting') {
+      clearLastStandaloneRoute();
+      return;
+    }
+    if (location.pathname !== '/') return;
+    const last = loadLastStandaloneRoute();
+    if (!last || last === location.pathname) return;
+    navigate(last, { replace: true });
+  }, [location.pathname, navigate, room?.roomId, roomStatus]);
 
   const [soloSetup, setSoloSetup] = useState(false);
   const [showPushSettings, setShowPushSettings] = useState(false);

@@ -16,6 +16,10 @@ import {
   undoMilty,
 } from '../sync/miltyApi';
 import { pickMiltyInRoom, regenMiltyInRoom, undoMiltyInRoom } from '../sync/roomApi';
+import {
+  clearLastStandaloneRoute,
+  saveLastStandaloneRoute,
+} from '../sync/lastStandaloneRoute';
 import { AppDialog } from './AppDialog';
 import { HubCosmosBackdrop } from './HubCosmosBackdrop';
 import { MiltyDraftMap } from './MiltyDraftMap';
@@ -238,6 +242,26 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
       document.body.classList.remove('hub-cinematic');
     };
   }, []);
+
+  // Solo milty is not ti4_room_session — remember /milty/:id so PWA kill
+  // (start_url "/") can reopen the draft instead of the hub.
+  useEffect(() => {
+    if (inRoom || !id) return undefined;
+    const path = `/milty/${encodeURIComponent(id)}`;
+    saveLastStandaloneRoute(path);
+    const flush = () => saveLastStandaloneRoute(path);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('freeze', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('freeze', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [inRoom, id]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('milty-page--map', pageTab === 'map');
@@ -962,7 +986,14 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
               className="milty-draft-tool milty-draft-tool--exit"
               aria-label={inRoom ? 'Выйти' : 'Назад'}
               title={inRoom ? 'Выйти' : 'Назад'}
-              onClick={() => (roomBinding?.onLeave ? roomBinding.onLeave() : navigate('/'))}
+              onClick={() => {
+                if (roomBinding?.onLeave) {
+                  roomBinding.onLeave();
+                  return;
+                }
+                clearLastStandaloneRoute();
+                navigate('/');
+              }}
             >
               <i className="fa-solid fa-right-from-bracket" aria-hidden="true" />
               <span className="milty-draft-tool__label">{inRoom ? 'Выйти' : 'Назад'}</span>
