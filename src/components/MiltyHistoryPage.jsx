@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchMiltyHistory } from '../sync/miltyApi.js';
 import { HubCosmosBackdrop } from './HubCosmosBackdrop';
@@ -17,22 +17,31 @@ function formatWhen(ts) {
   }
 }
 
+const TABS = [
+  { id: 'active', label: 'Активные' },
+  { id: 'archive', label: 'Архив' },
+];
+
 export function MiltyHistoryPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const backToDraftId = location.state?.backToDraftId
     ? String(location.state.backToDraftId).toUpperCase()
     : null;
-  const [entries, setEntries] = useState([]);
+  const initialTab = location.state?.miltyTab === 'active' ? 'active' : 'archive';
+  const [tab, setTab] = useState(initialTab);
+  const [active, setActive] = useState([]);
+  const [archive, setArchive] = useState([]);
   const [status, setStatus] = useState('loading');
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const drafts = await fetchMiltyHistory();
+        const data = await fetchMiltyHistory();
         if (cancelled) return;
-        setEntries(Array.isArray(drafts) ? drafts : []);
+        setActive(Array.isArray(data.active) ? data.active : []);
+        setArchive(Array.isArray(data.archive) ? data.archive : []);
         setStatus('ready');
       } catch {
         if (cancelled) return;
@@ -43,6 +52,11 @@ export function MiltyHistoryPage() {
       cancelled = true;
     };
   }, []);
+
+  const entries = useMemo(
+    () => (tab === 'active' ? active : archive),
+    [tab, active, archive],
+  );
 
   const openDraft = (entry) => {
     navigate(`/milty/${encodeURIComponent(entry.id)}`);
@@ -67,25 +81,48 @@ export function MiltyHistoryPage() {
           </button>
 
           <header className="hub-stage-head">
-            <h1 className="hub-stage-title">История драфтов</h1>
+            <h1 className="hub-stage-title">Milty комнаты</h1>
             <p className="hub-stage-lead">
-              Завершённые драфты. Карта, выбор и лог доступны всем. Идущие — только в админке.
+              Активные — идущие драфты. Архив — завершённые: карта, выбор и лог.
             </p>
           </header>
+
+          <div className="milty-page-tabs" role="tablist" aria-label="Разделы milty">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                className={`milty-page-tab${tab === t.id ? ' is-active' : ''}`}
+                onClick={() => setTab(t.id)}
+              >
+                {t.label}
+                <span className="milty-history__tab-count">
+                  {t.id === 'active' ? active.length : archive.length}
+                </span>
+              </button>
+            ))}
+          </div>
 
           {status === 'loading' ? (
             <p className="hub-stage-msg">Загрузка…</p>
           ) : status === 'error' ? (
-            <p className="hub-stage-msg is-error">Не удалось загрузить историю.</p>
+            <p className="hub-stage-msg is-error">Не удалось загрузить список.</p>
           ) : entries.length === 0 ? (
             <p className="hub-stage-msg">
-              Пока пусто. Здесь появятся завершённые драфты.
+              {tab === 'active'
+                ? 'Нет активных драфтов.'
+                : 'Архив пуст. Здесь появятся завершённые драфты.'}
             </p>
           ) : (
             <ul className="milty-history__list">
               {entries.map((entry) => {
                 const title = entry.gameName || `Драфт ${entry.id}`;
                 const names = (entry.playerNames || []).join(', ');
+                const seats = entry.playersTotal != null
+                  ? `${entry.claimedCount ?? 0}/${entry.playersTotal} мест`
+                  : null;
                 return (
                   <li key={entry.id}>
                     <button
@@ -96,7 +133,11 @@ export function MiltyHistoryPage() {
                       <span className="milty-history__main">
                         <span className="milty-history__title">{title}</span>
                         <span className="milty-history__meta">
-                          {formatWhen(entry.updatedAt)}
+                          <span className="milty-history__code">{entry.id}</span>
+                          {formatWhen(entry.updatedAt)
+                            ? ` · ${formatWhen(entry.updatedAt)}`
+                            : ''}
+                          {seats ? ` · ${seats}` : ''}
                           {names ? ` · ${names}` : ''}
                         </span>
                       </span>

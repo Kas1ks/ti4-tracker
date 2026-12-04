@@ -47,6 +47,7 @@ describe('admin milty history', () => {
     const listRes = await handleAdminMiltyApi(adminReq({ pin: 'correct-pin' }), env);
     expect(listRes.status).toBe(200);
     const list = await listRes.json();
+    expect(list.active.some((d) => d.id === created.id && d.live)).toBe(true);
     expect(list.drafts.some((d) => d.id === created.id)).toBe(true);
 
     const hostRes = await handleAdminMiltyApi(

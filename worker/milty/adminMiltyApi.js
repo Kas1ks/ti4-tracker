@@ -2,7 +2,12 @@ import { adminPinMatches } from '../jsonbin.js';
 import { clientKey } from '../secureCompare.js';
 import { consumeRateLimitEnv } from '../rateLimit/RateLimitGate.js';
 import { deleteMiltyArchive, listMiltyArchive } from './miltyArchive.js';
-import { memoryMiltyDrop, memoryMiltyHostSecret } from './memoryMilty.js';
+import {
+  memoryMiltyAdminSnapshot,
+  memoryMiltyDrop,
+  memoryMiltyHostSecret,
+  memoryMiltyListIds,
+} from './memoryMilty.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -64,8 +69,30 @@ async function liveHostSecret(env, id) {
   return memoryMiltyHostSecret(key);
 }
 
+async function fetchLiveAdminSnapshot(env, id) {
+  const key = String(id || '').toUpperCase();
+  if (!key) return null;
+  if (hasDo(env)) {
+    const stub = env.MILTY_DRAFTS.get(env.MILTY_DRAFTS.idFromName(key));
+    const res = await stub.fetch(new Request(`https://milty.internal/${key}/admin-snapshot`, {
+      method: 'GET',
+    }));
+    if (res.status === 404) return null;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.draft) return null;
+    return data.draft;
+  }
+  return memoryMiltyAdminSnapshot(key);
+}
+
+function activityMs(row) {
+  if (typeof row?.updatedAt === 'number') return row.updatedAt;
+  if (row?.lastActivityAt) return Date.parse(row.lastActivityAt) || 0;
+  return 0;
+}
+
 /**
- * Admin milty history — list, host link, delete (ADMIN_PIN).
+ * Admin milty — active live snapshots + archive (ADMIN_PIN).
  * POST /api/admin/milty
  * POST /api/admin/milty/:id/host
  * POST /api/admin/milty/:id/delete
@@ -145,10 +172,59 @@ export async function handleAdminMiltyApi(request, env) {
 
   if (pathname === '/api/admin/milty') {
     try {
-      const drafts = await listMiltyArchive(env);
+      const listed = await listMiltyArchive(env);
+      const archive = [];
+      const active = [];
+      const seen = new Set();
+
+      await Promise.all(listed.map(async (row) => {
+        const id = String(row.id || '').toUpperCase();
+        if (!id) return;
+        seen.add(id);
+        if (row.done) {
+          archive.push(row);
+          return;
+        }
+        try {
+          const live = await fetchLiveAdminSnapshot(env, id);
+          if (live && !live.done) {
+            active.push(live);
+            return;
+          }
+          if (live?.done) {
+            archive.push({
+              ...row,
+              done: true,
+              gameName: live.gameName || row.gameName,
+              playerNames: live.playerNames || row.playerNames,
+            });
+            return;
+          }
+        } catch (err) {
+          console.error('[admin-milty-live]', id, err);
+        }
+        // Archive says in-progress but live DO is gone (TTL) — keep in archive as expired.
+        archive.push({ ...row, liveExpired: true });
+      }));
+
+      // Memory backend may have live drafts not yet mirrored (race) — include them.
+      if (!hasDo(env)) {
+        for (const id of memoryMiltyListIds()) {
+          if (seen.has(id)) continue;
+          const live = memoryMiltyAdminSnapshot(id);
+          if (live && !live.done) active.push(live);
+        }
+      }
+
+      active.sort((a, b) => activityMs(b) - activityMs(a));
+      archive.sort((a, b) => activityMs(b) - activityMs(a));
+
       return json({
         ok: true,
-        drafts,
+        active,
+        archive,
+        // Back-compat: flat list (active first).
+        drafts: [...active, ...archive],
         backend: env?.MILTY_ARCHIVE ? 'durable-object' : 'memory',
       });
     } catch (err) {

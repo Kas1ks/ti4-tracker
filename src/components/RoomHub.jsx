@@ -355,23 +355,28 @@ export function RoomHub({
     if (!roomId) return;
     let seatSecret;
     if (needsCode) {
-      // Taken seat: code is for moving the same seat to another device.
+      // Same device after PWA close: reuse stored seat code silently.
+      // Prompt only when moving the seat to a device that has no saved code.
       const remembered = loadSeatSecret(roomId, seatPlayerId);
-      const entered = uiPrompt
-        ? await uiPrompt(
-          'Место уже занято. Код места нужен, чтобы перенести его на это устройство.',
-          {
-            title: 'Код места',
-            defaultValue: remembered || '',
-            placeholder: 'Напр. K7M2',
-            confirmLabel: 'Занять',
-            variant: 'info',
-          },
-        )
-        : window.prompt('Код места', remembered || '');
-      if (entered == null) return;
-      seatSecret = String(entered).trim().toUpperCase();
-      if (!seatSecret) return;
+      if (remembered) {
+        seatSecret = String(remembered).trim().toUpperCase();
+      } else {
+        const entered = uiPrompt
+          ? await uiPrompt(
+            'Место уже занято. Код места нужен, чтобы перенести его на это устройство.',
+            {
+              title: 'Код места',
+              defaultValue: '',
+              placeholder: 'Напр. K7M2',
+              confirmLabel: 'Занять',
+              variant: 'info',
+            },
+          )
+          : window.prompt('Код места', '');
+        if (entered == null) return;
+        seatSecret = String(entered).trim().toUpperCase();
+        if (!seatSecret) return;
+      }
     } else {
       // Free seat after kick/leave: room code is enough; do not reuse a stale seat code.
       seatSecret = undefined;
@@ -379,6 +384,28 @@ export function RoomHub({
     setJoining(true);
     try {
       await onJoinRoom(roomId, { role: ROLES.PLAYER, seatPlayerId, seatSecret });
+    } catch (err) {
+      // Saved code was wrong/stale — ask once, then retry.
+      if (needsCode && seatSecret && String(err?.message || err) === 'bad-seat-secret') {
+        const entered = uiPrompt
+          ? await uiPrompt(
+            'Сохранённый код места не подошёл. Введите актуальный код места.',
+            {
+              title: 'Код места',
+              defaultValue: '',
+              placeholder: 'Напр. K7M2',
+              confirmLabel: 'Занять',
+              variant: 'info',
+            },
+          )
+          : window.prompt('Код места', '');
+        if (entered == null) return;
+        const retrySecret = String(entered).trim().toUpperCase();
+        if (!retrySecret) return;
+        await onJoinRoom(roomId, { role: ROLES.PLAYER, seatPlayerId, seatSecret: retrySecret });
+        return;
+      }
+      throw err;
     } finally {
       setJoining(false);
     }
@@ -720,6 +747,7 @@ export function RoomHub({
                     <div className="hub-seats-grid">
                       {previewPlayers.map((p, idx) => {
                         const taken = claimed.some((id) => String(id) === String(p.id));
+                        const mine = taken && !!typedCode && !!loadSeatSecret(typedCode, p.id);
                         const faction = p.factionId
                           ? ALL_FACTIONS.find((f) => f.id === p.factionId)
                           : null;
@@ -729,7 +757,7 @@ export function RoomHub({
                             type="button"
                             disabled={connecting || !typedCode}
                             onClick={() => joinAsPlayer(p.id, { needsCode: taken })}
-                            className={`hub-seat${taken ? ' is-taken' : ''}`}
+                            className={`hub-seat${taken ? ' is-taken' : ''}${mine ? ' is-mine' : ''}`}
                           >
                             <span className="hub-seat-icon">
                               {faction?.iconUrl ? (
@@ -745,8 +773,8 @@ export function RoomHub({
                             </span>
                             {taken ? (
                               <span className="hub-seat-badge">
-                                Занято
-                                <span>код места</span>
+                                {mine ? 'Ваше место' : 'Занято'}
+                                <span>{mine ? 'войти снова' : 'код места'}</span>
                               </span>
                             ) : (
                               <i className="fa-solid fa-chevron-right hub-seat-chevron" aria-hidden="true" />

@@ -748,23 +748,21 @@ function App() {
     setSoloSetup(false);
     try {
       const joined = await joinRoomById(code, joinOpts);
-      if (joined?.seatSecret) {
+      // First claim: show seat code once. Same-device reclaim (PWA reopen) stays silent.
+      if (joined?.seatSecret && !joined.reclaimed) {
         await uiAlert(
-          joined.reclaimed
-            ? `Место перенесено на это устройство.\nКод места: ${joined.seatSecret}`
-            : `Сохраните код места — он нужен, чтобы сесть сюда с другого устройства.\n\nКод места: ${joined.seatSecret}`,
-          { title: joined.reclaimed ? 'Место перенесено' : 'Код места', variant: 'success' },
+          `Сохраните код места — он нужен, чтобы сесть сюда с другого устройства.\n\nКод места: ${joined.seatSecret}`,
+          { title: 'Код места', variant: 'success' },
         );
       }
       return joined;
     } catch (err) {
       const codeErr = String(err.message || err);
-      const message = codeErr === 'seat-secret-required'
-        ? 'Место уже занято. Код места нужен только чтобы перенести его на другое устройство.'
-        : codeErr === 'bad-seat-secret'
-          ? 'Неверный код места.'
-          : `Комната не найдена или недоступна: ${codeErr}`;
-      await uiAlert(message, {
+      // Hub prompts for seat code — don't stack a second alert here.
+      if (codeErr === 'seat-secret-required' || codeErr === 'bad-seat-secret') {
+        throw err;
+      }
+      await uiAlert(`Комната не найдена или недоступна: ${codeErr}`, {
         title: 'Ошибка',
         variant: 'danger',
       });

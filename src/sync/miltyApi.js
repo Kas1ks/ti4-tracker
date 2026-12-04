@@ -36,7 +36,12 @@ export async function fetchMiltyHistory() {
   const res = await fetch('/api/milty/history');
   const data = await readJson(res);
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-  return data.drafts || [];
+  return {
+    active: Array.isArray(data?.active) ? data.active : [],
+    archive: Array.isArray(data?.archive)
+      ? data.archive
+      : (Array.isArray(data?.drafts) ? data.drafts : []),
+  };
 }
 
 export async function claimMiltySeat(id, body) {

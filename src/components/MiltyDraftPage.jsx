@@ -767,16 +767,6 @@ export function MiltyDraftPage({ roomBinding = null, liveDraftFromRoom = null } 
           </nav>
 
           <div className="milty-draft__tools">
-            {!inRoom && (
-              <button
-                type="button"
-                className="milty-draft-tool"
-                onClick={() => navigate('/milty/history', { state: { backToDraftId: id } })}
-              >
-                <i className="fa-solid fa-clock-rotate-left" aria-hidden="true" />
-                История
-              </button>
-            )}
             <div className="milty-draft__codes">
               <div className="milty-draft__codes-wide">
                 <span className="milty-draft-code" title={draftCode}>{draftCode}</span>

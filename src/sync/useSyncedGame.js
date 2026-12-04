@@ -231,66 +231,98 @@ export function useSyncedGame() {
     }
   }, [room]);
 
-  // After refresh: pull latest snapshot for the saved room (keep same sessionToken).
+  // After refresh / PWA reopen: pull latest snapshot (keep same sessionToken + seat).
   useEffect(() => {
     const saved = loadRoomSession();
     if (!saved?.roomId) return undefined;
 
     const gen = sessionGenRef.current;
     let cancelled = false;
+    let retryTimer = null;
     setRoomStatus('connecting');
 
-    fetchRoomSnapshot(saved.roomId, { sessionToken: saved.sessionToken })
-      .then((snap) => {
-        if (cancelled || sessionGenRef.current !== gen) return;
-        const still = loadRoomSession();
-        if (!still?.roomId || still.roomId !== saved.roomId) return;
-        if (!snap?.state) throw new Error('not-found');
-        if (snap.partyEnded) throw new Error('party-ended');
-        const view = parseRoomPublicView(snap);
-        seqRef.current = typeof snap.seq === 'number' ? snap.seq : (saved.seq || 0);
-        setGame({ type: '__REPLACE__', state: snap.state });
-        if (typeof snap.canUndo === 'boolean') setCanUndo(snap.canUndo);
-        else if (view) setCanUndo(view.canUndo);
-        const next = {
-          roomId: saved.roomId,
-          hostKey: saved.hostKey,
-          sessionToken: saved.sessionToken,
-          role: saved.role || ROLES.VIEWER,
-          seatPlayerId: saved.seatPlayerId ?? null,
-          seatSecret: loadSeatSecret(saved.roomId, saved.seatPlayerId),
-          seq: seqRef.current,
-          claimedSeats: snap.claimedSeats || [],
-          milty: snap.milty || null,
-          phase: snap.phase || (snap.milty?.status === 'drafting' ? 'milty' : 'setup'),
-          miltySecret: saved.miltySecret || null,
-          miltyAdminSecret: saved.miltyAdminSecret || null,
-          hostOnline: snap.hostOnline !== false,
-        };
-        roomRef.current = next;
-        setRoom(next);
-        setRoomStatus('live');
-        setRoomError(null);
-      })
-      .catch((err) => {
-        if (cancelled || sessionGenRef.current !== gen) return;
-        // Room gone on server → wipe local session/game entirely (no zombie solo party).
-        clearRoomSession();
-        clearRoomShare();
-        clearWasLiveRoom();
-        clearGameState();
-        clearSoloUndo();
-        roomRef.current = null;
-        setRoom(null);
-        setRoomShare(null);
-        setRoomStatus('solo');
-        setGame({ type: 'RESET_GAME' });
-        setSyncLink('idle');
-        setRoomError(`Комната недоступна: ${err.message || err}`);
-      });
+    const isGoneError = (err) => {
+      const code = String(err?.message || err || '');
+      return code === 'not-found'
+        || code === 'party-ended'
+        || code.includes('not-found')
+        || code.includes('party-ended')
+        || code.includes('expired');
+    };
+
+    const wipeGoneRoom = (message) => {
+      clearRoomSession();
+      clearRoomShare();
+      clearWasLiveRoom();
+      clearGameState();
+      clearSoloUndo();
+      roomRef.current = null;
+      setRoom(null);
+      setRoomShare(null);
+      setRoomStatus('solo');
+      setGame({ type: 'RESET_GAME' });
+      setSyncLink('idle');
+      setRoomError(message);
+    };
+
+    const applySnap = (snap) => {
+      if (cancelled || sessionGenRef.current !== gen) return;
+      const still = loadRoomSession();
+      if (!still?.roomId || still.roomId !== saved.roomId) return;
+      if (!snap?.state) throw new Error('not-found');
+      if (snap.partyEnded) throw new Error('party-ended');
+      const view = parseRoomPublicView(snap);
+      seqRef.current = typeof snap.seq === 'number' ? snap.seq : (saved.seq || 0);
+      setGame({ type: '__REPLACE__', state: snap.state });
+      if (typeof snap.canUndo === 'boolean') setCanUndo(snap.canUndo);
+      else if (view) setCanUndo(view.canUndo);
+      const next = {
+        roomId: saved.roomId,
+        hostKey: saved.hostKey,
+        sessionToken: saved.sessionToken,
+        role: saved.role || ROLES.VIEWER,
+        seatPlayerId: saved.seatPlayerId ?? null,
+        seatSecret: loadSeatSecret(saved.roomId, saved.seatPlayerId),
+        seq: seqRef.current,
+        claimedSeats: snap.claimedSeats || [],
+        milty: snap.milty || null,
+        phase: snap.phase || (snap.milty?.status === 'drafting' ? 'milty' : 'setup'),
+        miltySecret: saved.miltySecret || null,
+        miltyAdminSecret: saved.miltyAdminSecret || null,
+        hostOnline: snap.hostOnline !== false,
+      };
+      roomRef.current = next;
+      setRoom(next);
+      setRoomStatus('live');
+      setRoomError(null);
+    };
+
+    const attempt = (triesLeft) => {
+      fetchRoomSnapshot(saved.roomId, { sessionToken: saved.sessionToken })
+        .then(applySnap)
+        .catch((err) => {
+          if (cancelled || sessionGenRef.current !== gen) return;
+          if (isGoneError(err)) {
+            wipeGoneRoom(`Комната недоступна: ${err.message || err}`);
+            return;
+          }
+          // Transient network / DO wake — keep session so PWA reopen does not eject the seat.
+          if (triesLeft > 0) {
+            setRoomStatus('connecting');
+            setRoomError('Восстановление комнаты…');
+            retryTimer = setTimeout(() => attempt(triesLeft - 1), 1500);
+            return;
+          }
+          setRoomStatus('connecting');
+          setRoomError(`Нет связи с комнатой. Место сохранено — откройте приложение ещё раз. (${err.message || err})`);
+        });
+    };
+
+    attempt(3);
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, []);
 
@@ -921,7 +953,8 @@ export function useSyncedGame() {
         console.error('[room] end party on host leave failed', err);
       }
     } else if (
-      // Player leave must free the seat so the host stops seeing "online".
+      // Explicit leave frees the seat. If release fails (offline / PWA kill),
+      // keep the seat secret so the same device can reclaim without being locked out.
       current?.roomId
       && current.role === ROLES.PLAYER
       && current.seatPlayerId != null
@@ -932,10 +965,10 @@ export function useSyncedGame() {
           seatPlayerId: current.seatPlayerId,
           sessionToken: current.sessionToken,
         });
+        clearSeatSecret(current.roomId, current.seatPlayerId);
       } catch (err) {
-        console.error('[room] release seat on leave failed', err);
+        console.error('[room] release seat on leave failed — keeping seat code for reclaim', err);
       }
-      clearSeatSecret(current.roomId, current.seatPlayerId);
     }
 
     sessionGenRef.current += 1;

@@ -33,7 +33,7 @@ describe('public milty history', () => {
     resetMiltyArchiveForTests();
   });
 
-  it('shows only finished drafts publicly; active ones stay in admin', async () => {
+  it('splits active and archive; admin active has live health fields', async () => {
     const createdRes = await handleMiltyApi(post({
       createSecret: 'host-only',
       settings: {
@@ -51,6 +51,11 @@ describe('public milty history', () => {
       env,
     );
     const publicLiveList = await publicWhileLive.json();
+    expect(publicLiveList.active.find((d) => d.id === created.id)).toMatchObject({
+      id: created.id,
+      done: false,
+    });
+    expect(publicLiveList.archive.find((d) => d.id === created.id)).toBeUndefined();
     expect(publicLiveList.drafts.find((d) => d.id === created.id)).toBeUndefined();
 
     const adminListRes = await handleAdminMiltyApi(
@@ -59,11 +64,17 @@ describe('public milty history', () => {
     );
     expect(adminListRes.status).toBe(200);
     const adminList = await adminListRes.json();
-    expect(adminList.drafts.find((d) => d.id === created.id)).toMatchObject({
+    const live = adminList.active.find((d) => d.id === created.id);
+    expect(live).toMatchObject({
       id: created.id,
       gameName: 'Общий стол',
       done: false,
+      live: true,
+      playersTotal: 3,
     });
+    expect(live.health?.seq).toBeTypeOf('number');
+    expect(live.sseCount).toBeTypeOf('number');
+    expect(Array.isArray(live.seats)).toBe(true);
     expect(JSON.stringify(adminList)).not.toContain(created.adminSecret);
 
     await publishMiltyArchive(null, {
@@ -73,18 +84,22 @@ describe('public milty history', () => {
       adminSecret: undefined,
       you: null,
     });
+    memoryMiltyDrop(created.id);
 
     const publicDone = await handleMiltyApi(
       new Request('https://example.test/api/milty/history'),
       env,
     );
     const doneList = await publicDone.json();
+    expect(doneList.archive.find((d) => d.id === created.id)).toMatchObject({
+      id: created.id,
+      done: true,
+    });
     expect(doneList.drafts.find((d) => d.id === created.id)).toMatchObject({
       id: created.id,
       done: true,
     });
 
-    memoryMiltyDrop(created.id);
     const archivedRes = await handleMiltyApi(
       new Request(`https://example.test/api/milty/${created.id}`),
       env,

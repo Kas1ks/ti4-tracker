@@ -7,11 +7,13 @@ import {
   unclaimPlayer,
   undoLastPick,
 } from '../../src/milty/draftEngine.js';
+import { buildAdminMiltySnapshot } from './adminMiltySnapshot.js';
 import { publishMiltyArchive } from './miltyArchive.js';
 import { randomRoomId } from '../cryptoCodes.js';
 
 const drafts = new Map();
 const listeners = new Map();
+const TTL_MS = 48 * 60 * 60 * 1000;
 
 function notify(id, payload) {
   const set = listeners.get(id);
@@ -30,6 +32,7 @@ function get(id) {
 }
 
 function put(draft) {
+  draft.lastActivityAt = Date.now();
   drafts.set(String(draft.id).toUpperCase(), draft);
   publishMiltyArchive(null, publicDraftView(draft)).catch((err) => {
     console.error('[milty-archive]', err);
@@ -144,6 +147,23 @@ export function memoryMiltyHostSecret(id) {
     adminSecret: draft.adminSecret,
     done: !!draft.done,
   };
+}
+
+/** Live admin snapshot (memory backend). */
+export function memoryMiltyAdminSnapshot(id) {
+  const draft = get(id);
+  if (!draft?.id) return null;
+  const last = Number(draft.lastActivityAt) || Number(draft.createdAt) || Date.now();
+  return buildAdminMiltySnapshot(draft, {
+    sseCount: listeners.get(String(draft.id).toUpperCase())?.size || 0,
+    expiresAtMs: last + TTL_MS,
+    lastActivityAtMs: last,
+  });
+}
+
+/** All live milty ids currently in memory. */
+export function memoryMiltyListIds() {
+  return [...drafts.keys()];
 }
 
 export function memoryMiltySubscribe(id, cb) {

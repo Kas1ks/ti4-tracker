@@ -171,6 +171,17 @@ function gameLine(game) {
   return bits.join(' · ');
 }
 
+function miltyProgressLine(progress) {
+  if (!progress) return null;
+  if (progress.done) return 'Драфт завершён';
+  const bits = [];
+  if (progress.pickTotal > 0) {
+    bits.push(`пик ${progress.pickDone}/${progress.pickTotal}`);
+  }
+  if (progress.currentPlayerName) bits.push(`ход: ${progress.currentPlayerName}`);
+  return bits.join(' · ') || null;
+}
+
 const FILTERS = [
   { id: 'all', label: 'Все' },
   { id: 'game', label: 'Игра' },
@@ -197,7 +208,9 @@ export function AdminRoomsPage({ onBack }) {
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState(null);
   const [section, setSection] = useState('rooms');
-  const [miltyDrafts, setMiltyDrafts] = useState([]);
+  const [miltyActive, setMiltyActive] = useState([]);
+  const [miltyArchive, setMiltyArchive] = useState([]);
+  const [miltyTab, setMiltyTab] = useState('active');
   const [miltyQuery, setMiltyQuery] = useState('');
   const [statsGames, setStatsGames] = useState([]);
   const [statsQuery, setStatsQuery] = useState('');
@@ -225,7 +238,8 @@ export function AdminRoomsPage({ onBack }) {
         savePin('');
         setPin('');
         setRooms([]);
-        setMiltyDrafts([]);
+        setMiltyActive([]);
+        setMiltyArchive([]);
         setStatsGames([]);
         setError('Неверный ADMIN PIN');
         return { ok: false, unauthorized: true };
@@ -249,11 +263,13 @@ export function AdminRoomsPage({ onBack }) {
     setError(null);
     try {
       const data = await fetchAdminMiltyHistory(usePin);
-      setMiltyDrafts(Array.isArray(data?.drafts) ? data.drafts : []);
+      setMiltyActive(Array.isArray(data?.active) ? data.active : []);
+      setMiltyArchive(Array.isArray(data?.archive) ? data.archive : []);
       setBackend(data?.backend || null);
       setAuthed(true);
       savePin(usePin);
       setPin(usePin);
+      pollDelayRef.current = 20_000;
       return { ok: true };
     } catch (err) {
       const code = String(err?.message || err);
@@ -262,12 +278,14 @@ export function AdminRoomsPage({ onBack }) {
         savePin('');
         setPin('');
         setRooms([]);
-        setMiltyDrafts([]);
+        setMiltyActive([]);
+        setMiltyArchive([]);
         setStatsGames([]);
         setError('Неверный ADMIN PIN');
         return { ok: false, unauthorized: true };
       }
       if (err?.status === 429 || code === 'rate-limited') {
+        pollDelayRef.current = Math.min(120_000, (pollDelayRef.current || 20_000) * 2);
         setError('Слишком частые запросы — пауза, PIN сохранён');
         return { ok: false, rateLimited: true };
       }
@@ -300,7 +318,8 @@ export function AdminRoomsPage({ onBack }) {
         savePin('');
         setPin('');
         setRooms([]);
-        setMiltyDrafts([]);
+        setMiltyActive([]);
+        setMiltyArchive([]);
         setStatsGames([]);
         setError('Неверный ADMIN PIN');
         return { ok: false, unauthorized: true };
@@ -335,7 +354,7 @@ export function AdminRoomsPage({ onBack }) {
       if (cancelled) return;
       await refresh(pin);
       if (cancelled) return;
-      if (section === 'rooms') {
+      if (section === 'rooms' || (section === 'milty' && miltyTab === 'active')) {
         timer = setTimeout(tick, pollDelayRef.current || 20_000);
       }
     };
@@ -345,7 +364,7 @@ export function AdminRoomsPage({ onBack }) {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [pin, refresh, section]);
+  }, [pin, refresh, section, miltyTab]);
 
   const onSubmitPin = (event) => {
     event.preventDefault();
@@ -363,24 +382,28 @@ export function AdminRoomsPage({ onBack }) {
     setPinInput('');
     setAuthed(false);
     setRooms([]);
-    setMiltyDrafts([]);
+    setMiltyActive([]);
+    setMiltyArchive([]);
     setStatsGames([]);
     setError(null);
     setExpandedId(null);
   };
 
+  const miltySource = miltyTab === 'active' ? miltyActive : miltyArchive;
+
   const filteredMilty = useMemo(() => {
     const q = miltyQuery.trim().toUpperCase();
-    if (!q) return miltyDrafts;
-    return miltyDrafts.filter((draft) => {
+    if (!q) return miltySource;
+    return miltySource.filter((draft) => {
       const hay = [
         draft.id,
         draft.gameName,
         ...(draft.playerNames || []),
+        ...(draft.seats || []).map((s) => s.name),
       ].join(' ').toUpperCase();
       return hay.includes(q);
     });
-  }, [miltyDrafts, miltyQuery]);
+  }, [miltySource, miltyQuery]);
 
   const filteredStats = useMemo(() => {
     const q = statsQuery.trim().toUpperCase();
@@ -571,7 +594,7 @@ export function AdminRoomsPage({ onBack }) {
             <h1 className="hub-stage-title">Админ</h1>
             <p className="admin-rooms-lead">
               {section === 'milty'
-                ? 'История Milty: удаление, админ-ссылка и вход хостом для живых драфтов.'
+                ? 'Milty: активные драфты с SSE/health как у комнат, архив завершённых. Секреты не показываются.'
                 : section === 'stats'
                   ? 'Статистика партий: удаление отдельных игр и полная очистка истории.'
                   : 'Живые комнаты, SSE, health и действия. Секреты сессий не показываются. Uptime/idle — оценка нагрузки, не Cloudflare Duration.'}
@@ -619,7 +642,7 @@ export function AdminRoomsPage({ onBack }) {
                     className={`admin-rooms-chip ${section === 'milty' ? 'is-active' : ''}`}
                     onClick={() => setSection('milty')}
                   >
-                    История Milty
+                    Milty
                   </button>
                   <button
                     type="button"
@@ -637,7 +660,7 @@ export function AdminRoomsPage({ onBack }) {
                 <span className="admin-rooms-meta">
                   {backend ? `backend: ${backend}` : null}
                   {section === 'milty'
-                    ? ` · ${filteredMilty.length}/${miltyDrafts.length}`
+                    ? ` · ${filteredMilty.length}/${miltySource.length} · активных ${miltyActive.length} · архив ${miltyArchive.length}`
                     : section === 'stats'
                       ? ` · ${filteredStats.length}/${statsGames.length}`
                       : ` · ${filtered.length}/${rooms.length}`}
@@ -727,6 +750,36 @@ export function AdminRoomsPage({ onBack }) {
               ) : section === 'milty' ? (
                 <>
                   <div className="admin-rooms-filters">
+                    <div className="admin-rooms-filter-chips" role="tablist" aria-label="Milty раздел">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={miltyTab === 'active'}
+                        className={`admin-rooms-chip ${miltyTab === 'active' ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setMiltyTab('active');
+                          setExpandedId(null);
+                        }}
+                      >
+                        Активные
+                        {' '}
+                        {miltyActive.length}
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={miltyTab === 'archive'}
+                        className={`admin-rooms-chip ${miltyTab === 'archive' ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setMiltyTab('archive');
+                          setExpandedId(null);
+                        }}
+                      >
+                        Архив
+                        {' '}
+                        {miltyArchive.length}
+                      </button>
+                    </div>
                     <input
                       type="search"
                       className="admin-rooms-search"
@@ -740,7 +793,178 @@ export function AdminRoomsPage({ onBack }) {
                   {error ? <p className="admin-rooms-error">{error}</p> : null}
 
                   {filteredMilty.length === 0 && !loading ? (
-                    <p className="admin-rooms-empty">История пуста.</p>
+                    <p className="admin-rooms-empty">
+                      {miltyTab === 'active' ? 'Нет активных milty.' : 'Архив пуст.'}
+                    </p>
+                  ) : miltyTab === 'active' ? (
+                    <ul className="admin-rooms-list">
+                      {filteredMilty.map((draft) => {
+                        const open = expandedId === draft.id;
+                        const title = draft.gameName || `Драфт ${draft.id}`;
+                        return (
+                          <li
+                            key={draft.id}
+                            className={`admin-rooms-item ${attentionTone(draft.attention)}`}
+                          >
+                            <div className="admin-rooms-item-head">
+                              <button
+                                type="button"
+                                className="admin-rooms-expand"
+                                onClick={() => setExpandedId(open ? null : draft.id)}
+                              >
+                                <i
+                                  className={`fa-solid ${open ? 'fa-chevron-down' : 'fa-chevron-right'}`}
+                                  aria-hidden="true"
+                                />
+                                <span className="admin-rooms-code">{draft.id}</span>
+                              </button>
+                              <span className="admin-rooms-badge">Milty</span>
+                              <span className={`admin-rooms-badge ${draft.done ? 'is-on' : ''}`}>
+                                {draft.done ? 'Завершён' : 'Идёт'}
+                              </span>
+                              <span className="admin-rooms-badge">
+                                SSE {draft.sseCount ?? 0}
+                              </span>
+                              <span className="admin-rooms-badge">
+                                {draft.claimedCount ?? 0}/{draft.playersTotal ?? 0} мест
+                              </span>
+                              {healthBadges(draft.health).slice(0, 3).map((b) => (
+                                <span key={b.key} className={`admin-rooms-badge ${b.tone || ''}`}>
+                                  {b.text}
+                                </span>
+                              ))}
+                            </div>
+                            <div className="admin-rooms-item-meta">
+                              <span>{title}</span>
+                              <span>
+                                Активность:
+                                {' '}
+                                {formatWhen(
+                                  draft.lastActivityAt
+                                    || (typeof draft.updatedAt === 'number'
+                                      ? new Date(draft.updatedAt).toISOString()
+                                      : draft.updatedAt),
+                                )}
+                              </span>
+                              <span>Истекает: {formatWhen(draft.expiresAt)}</span>
+                              {miltyProgressLine(draft.progress) ? (
+                                <span>{miltyProgressLine(draft.progress)}</span>
+                              ) : null}
+                            </div>
+                            <div className="admin-rooms-item-actions">
+                              <button
+                                type="button"
+                                className="admin-rooms-btn is-ghost"
+                                onClick={() => setExpandedId(open ? null : draft.id)}
+                              >
+                                {open ? 'Свернуть' : 'Детали'}
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-rooms-btn is-ghost"
+                                disabled={acting}
+                                onClick={() => onOpenMiltyAsHost(draft)}
+                                title="Открыть живой драфт с правами хоста"
+                              >
+                                Как хост
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-rooms-btn is-ghost"
+                                disabled={acting}
+                                onClick={() => onCopyMiltyAdminLink(draft)}
+                                title="Скопировать админ-ссылку"
+                              >
+                                Ссылка
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-rooms-btn is-danger"
+                                disabled={acting}
+                                onClick={() => onDeleteMilty(draft)}
+                              >
+                                Удалить
+                              </button>
+                            </div>
+                            {open ? (
+                              <div className="admin-rooms-detail">
+                                <section className="admin-rooms-detail-block">
+                                  <h3>Health</h3>
+                                  <ul className="admin-rooms-detail-list">
+                                    {healthBadges(draft.health).map((b) => (
+                                      <li key={b.key}>{b.text}</li>
+                                    ))}
+                                    {draft.health?.expiresInSec != null ? (
+                                      <li>
+                                        до TTL:
+                                        {' '}
+                                        {formatDuration(draft.health.expiresInSec)}
+                                      </li>
+                                    ) : null}
+                                    <li>
+                                      load hint: SSE
+                                      {' '}
+                                      {draft.health?.loadHint?.sseCount ?? draft.sseCount ?? 0}
+                                      {', '}
+                                      uptime
+                                      {' '}
+                                      {formatDuration(draft.health?.loadHint?.uptimeSec)}
+                                    </li>
+                                  </ul>
+                                </section>
+
+                                <section className="admin-rooms-detail-block">
+                                  <h3>Места</h3>
+                                  {(draft.seats || []).length === 0 ? (
+                                    <p className="admin-rooms-empty-clients">Нет игроков</p>
+                                  ) : (
+                                    <ul className="admin-rooms-seats">
+                                      {draft.seats.map((seat) => (
+                                        <li key={seat.id} className="admin-rooms-seat">
+                                          <span>
+                                            {seat.name}
+                                            {' '}
+                                            <span className="admin-rooms-seat-meta">
+                                              #
+                                              {seat.id}
+                                              {seat.claimed ? ' · занято' : ' · свободно'}
+                                              {seat.faction != null ? ` · фракция ${seat.faction}` : ''}
+                                              {seat.slice != null ? ` · слайс ${Number(seat.slice) + 1}` : ''}
+                                              {seat.position != null ? ` · место ${Number(seat.position) + 1}` : ''}
+                                            </span>
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </section>
+
+                                <section className="admin-rooms-detail-block">
+                                  <h3>События (лог пиков)</h3>
+                                  {(draft.events || []).length === 0 ? (
+                                    <p className="admin-rooms-empty-clients">Пока пусто</p>
+                                  ) : (
+                                    <ul className="admin-rooms-events">
+                                      {[...(draft.events || [])].reverse().map((ev, i) => (
+                                        <li
+                                          // eslint-disable-next-line react/no-array-index-key
+                                          key={`${ev.summary}-${i}`}
+                                        >
+                                          <span className={`admin-rooms-event-kind is-${ev.kind || 'action'}`}>
+                                            {ev.kind || 'pick'}
+                                          </span>
+                                          <span>{ev.summary}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </section>
+                              </div>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
                   ) : (
                     <ul className="admin-rooms-list">
                       {filteredMilty.map((draft) => {
@@ -754,6 +978,7 @@ export function AdminRoomsPage({ onBack }) {
                                 <div className="admin-rooms-item-meta">
                                   {title}
                                   {names ? ` · ${names}` : ''}
+                                  {draft.liveExpired ? ' · live истёк' : ''}
                                   {` · ${formatWhen(
                                     typeof draft.updatedAt === 'number'
                                       ? new Date(draft.updatedAt).toISOString()
@@ -762,31 +987,9 @@ export function AdminRoomsPage({ onBack }) {
                                 </div>
                               </div>
                               <div className="admin-rooms-item-actions">
-                                <span className={`admin-rooms-badge ${draft.done ? 'is-on' : ''}`}>
-                                  {draft.done ? 'Завершён' : 'Идёт'}
+                                <span className={`admin-rooms-badge ${draft.done ? 'is-on' : 'is-warn'}`}>
+                                  {draft.done ? 'Завершён' : (draft.liveExpired ? 'Истёк' : 'Идёт')}
                                 </span>
-                                {!draft.done ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className="admin-rooms-btn is-ghost"
-                                      disabled={acting}
-                                      onClick={() => onOpenMiltyAsHost(draft)}
-                                      title="Открыть живой драфт с правами хоста"
-                                    >
-                                      Как хост
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="admin-rooms-btn is-ghost"
-                                      disabled={acting}
-                                      onClick={() => onCopyMiltyAdminLink(draft)}
-                                      title="Скопировать админ-ссылку"
-                                    >
-                                      Ссылка
-                                    </button>
-                                  </>
-                                ) : null}
                                 <button
                                   type="button"
                                   className="admin-rooms-btn is-danger"

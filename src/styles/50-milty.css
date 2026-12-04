@@ -2269,6 +2269,16 @@ html.ti4-standalone .hub-shell--home .hub-home-bottom {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.milty-history__code {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: rgba(250, 204, 21, 0.9);
+}
+.milty-history__tab-count {
+  margin-left: 0.35rem;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
 .milty-history__badge {
   flex-shrink: 0;
   font-family: 'Montserrat', sans-serif;

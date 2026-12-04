@@ -30,9 +30,11 @@ export function sanitizeMiltySnapshot(draft) {
 }
 
 function summaryOf(snapshot, updatedAt) {
-  const names = (snapshot.playerOrder || [])
+  const order = snapshot.playerOrder || [];
+  const names = order
     .map((id) => snapshot.players?.[id]?.name)
     .filter(Boolean);
+  const players = order.map((id) => snapshot.players?.[id]).filter(Boolean);
   return {
     id: snapshot.id,
     gameName: snapshot.settings?.gameName || '',
@@ -40,6 +42,8 @@ function summaryOf(snapshot, updatedAt) {
     updatedAt,
     done: !!snapshot.done,
     playerNames: names,
+    playersTotal: players.length || names.length,
+    claimedCount: players.filter((p) => p.claimed).length,
   };
 }
 
@@ -56,9 +60,13 @@ function memoryUpsert(snapshot) {
   }
 }
 
-function memoryList({ doneOnly = false } = {}) {
+function memoryList({ doneOnly = false, activeOnly = false } = {}) {
   return [...memoryDrafts.values()]
-    .filter((row) => (doneOnly ? !!row.done : true))
+    .filter((row) => {
+      if (doneOnly) return !!row.done;
+      if (activeOnly) return !row.done;
+      return true;
+    })
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map(({ snapshot, ...summary }) => summary);
 }
@@ -90,15 +98,18 @@ export async function publishMiltyArchive(env, draftView) {
   memoryUpsert(snapshot);
 }
 
-export async function listMiltyArchive(env, { doneOnly = false } = {}) {
+export async function listMiltyArchive(env, { doneOnly = false, activeOnly = false } = {}) {
   if (env?.MILTY_ARCHIVE) {
-    const qs = doneOnly ? '?doneOnly=1' : '';
+    const params = new URLSearchParams();
+    if (doneOnly) params.set('doneOnly', '1');
+    if (activeOnly) params.set('activeOnly', '1');
+    const qs = params.toString() ? `?${params}` : '';
     const res = await archiveFetch(env, `/list${qs}`, { method: 'GET' });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error || `milty-archive-list-${res.status}`);
     return data.drafts || [];
   }
-  return memoryList({ doneOnly });
+  return memoryList({ doneOnly, activeOnly });
 }
 
 export async function getArchivedMilty(env, id) {
@@ -170,29 +181,37 @@ export class MiltyArchive {
 
     if (method === 'GET' && path.endsWith('/list')) {
       const doneOnly = url.searchParams.get('doneOnly') === '1';
-      const rows = (
-        doneOnly
-          ? this.sql.exec(
-            `SELECT id, updated_at, started_at, done, game_name, players
-             FROM drafts WHERE done = 1 ORDER BY updated_at DESC LIMIT ?`,
-            MAX_DRAFTS,
-          )
-          : this.sql.exec(
-            `SELECT id, updated_at, started_at, done, game_name, players
-             FROM drafts ORDER BY updated_at DESC LIMIT ?`,
-            MAX_DRAFTS,
-          )
+      const activeOnly = url.searchParams.get('activeOnly') === '1';
+      const where = doneOnly
+        ? 'WHERE done = 1'
+        : activeOnly
+          ? 'WHERE done = 0'
+          : '';
+      const rows = this.sql.exec(
+        `SELECT id, updated_at, started_at, done, game_name, players
+         FROM drafts ${where} ORDER BY updated_at DESC LIMIT ?`,
+        MAX_DRAFTS,
       ).toArray();
       return Response.json({
         ok: true,
-        drafts: rows.map((row) => ({
-          id: row.id,
-          gameName: row.game_name || '',
-          startedAt: row.started_at,
-          updatedAt: row.updated_at,
-          done: !!row.done,
-          playerNames: JSON.parse(row.players || '[]'),
-        })),
+        drafts: rows.map((row) => {
+          const raw = JSON.parse(row.players || '[]');
+          const playerNames = raw.map((p) => (typeof p === 'string' ? p : p?.name)).filter(Boolean);
+          const claimedCount = raw.reduce(
+            (n, p) => n + (typeof p === 'object' && p?.claimed ? 1 : 0),
+            0,
+          );
+          return {
+            id: row.id,
+            gameName: row.game_name || '',
+            startedAt: row.started_at,
+            updatedAt: row.updated_at,
+            done: !!row.done,
+            playerNames,
+            playersTotal: playerNames.length,
+            claimedCount,
+          };
+        }),
       });
     }
 
@@ -208,9 +227,13 @@ export class MiltyArchive {
       const snapshot = sanitizeMiltySnapshot(body?.draft);
       if (!snapshot) return Response.json({ error: 'bad-draft' }, { status: 400 });
       const updatedAt = Date.now();
-      const names = (snapshot.playerOrder || [])
-        .map((pid) => snapshot.players?.[pid]?.name)
-        .filter(Boolean);
+      const playerRows = (snapshot.playerOrder || []).map((pid) => {
+        const p = snapshot.players?.[pid] || {};
+        return {
+          name: p.name || '',
+          claimed: !!p.claimed,
+        };
+      }).filter((p) => p.name);
       this.sql.exec(
         `INSERT INTO drafts (id, updated_at, started_at, done, game_name, players, snapshot)
          VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -225,7 +248,7 @@ export class MiltyArchive {
         snapshot.createdAt || updatedAt,
         snapshot.done ? 1 : 0,
         snapshot.settings?.gameName || '',
-        JSON.stringify(names),
+        JSON.stringify(playerRows),
         JSON.stringify(snapshot),
       );
       this.sql.exec(

@@ -296,9 +296,20 @@ export function MiltyCreatePage({
             <button
               type="button"
               className="hub-extra-card"
-              onClick={() => navigate('/milty/history')}
+              onClick={() => navigate('/milty/history', { state: { miltyTab: 'active' } })}
             >
-              <span className="hub-extra-card-title">История драфтов</span>
+              <span className="hub-extra-card-title">Активные комнаты</span>
+              <span className="hub-extra-card-text">
+                Идущие драфты — открыть по коду из списка.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="hub-extra-card"
+              onClick={() => navigate('/milty/history', { state: { miltyTab: 'archive' } })}
+            >
+              <span className="hub-extra-card-title">Архив</span>
               <span className="hub-extra-card-text">
                 Завершённые драфты: карта, выбор и лог — без кода.
               </span>
@@ -320,9 +331,13 @@ export function MiltyCreatePage({
               <i className="fa-solid fa-chevron-left" aria-hidden="true" />
               Назад
             </button>
-            <button type="button" className="milty-history-link" onClick={() => navigate('/milty/history')}>
+            <button
+              type="button"
+              className="milty-history-link"
+              onClick={() => navigate('/milty/history', { state: { miltyTab: 'archive' } })}
+            >
               <i className="fa-solid fa-clock-rotate-left" aria-hidden="true" />
-              История драфтов
+              Архив
             </button>
           </div>
           <div className="milty-create__brand">

@@ -76,9 +76,17 @@ export async function handleMiltyApi(request, env) {
 
   if (method === 'GET' && pathname === '/api/milty/history') {
     try {
-      // Public history: finished drafts only. Active ones stay in admin panel.
-      const drafts = await listMiltyArchive(env, { doneOnly: true });
-      return json({ ok: true, drafts });
+      const [active, archive] = await Promise.all([
+        listMiltyArchive(env, { activeOnly: true }),
+        listMiltyArchive(env, { doneOnly: true }),
+      ]);
+      return json({
+        ok: true,
+        active,
+        archive,
+        // Back-compat: finished drafts only.
+        drafts: archive,
+      });
     } catch (err) {
       console.error('[milty-archive]', err);
       return json({ error: 'history-unavailable' }, 500);

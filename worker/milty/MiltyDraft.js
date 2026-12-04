@@ -7,6 +7,7 @@ import {
   unclaimPlayer,
   undoLastPick,
 } from '../../src/milty/draftEngine.js';
+import { buildAdminMiltySnapshot } from './adminMiltySnapshot.js';
 import { publishMiltyArchive } from './miltyArchive.js';
 
 const TTL_MS = 48 * 60 * 60 * 1000;
@@ -27,6 +28,7 @@ export class MiltyDraft {
   }
 
   async save(draft) {
+    draft.lastActivityAt = Date.now();
     await this.ctx.storage.put('draft', draft);
     await this.ctx.storage.setAlarm(Date.now() + TTL_MS);
     try {
@@ -73,6 +75,20 @@ export class MiltyDraft {
         adminSecret: draft.adminSecret,
         done: !!draft.done,
       });
+    }
+
+    if (method === 'GET' && path.endsWith('/admin-snapshot')) {
+      const draft = await this.load();
+      if (!draft?.id) {
+        return Response.json({ error: 'not-found' }, { status: 404 });
+      }
+      const expiresAtMs = await this.ctx.storage.getAlarm();
+      const snap = buildAdminMiltySnapshot(draft, {
+        sseCount: this.sseWrites.size,
+        expiresAtMs: expiresAtMs ?? null,
+        lastActivityAtMs: draft.lastActivityAt || draft.createdAt || null,
+      });
+      return Response.json({ ok: true, draft: snap });
     }
 
     if (method === 'POST' && path.endsWith('/create')) {
